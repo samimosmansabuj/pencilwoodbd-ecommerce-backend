@@ -20,6 +20,9 @@ PENDING_STATUSES = [
 # Orders that never count as sales
 NOT_SALES_STATUSES = [STATUS.CANCELLED, STATUS.RETURNED, STATUS.REFUNDED, STATUS.RETURN_PROCESSING]
 
+# Orders that are no longer "open" (never shown as urgent)
+URGENT_DONE_STATUSES = [STATUS.DELIVERED, STATUS.CANCELLED, STATUS.RETURNED, STATUS.REFUNDED]
+
 
 def pending_orders():
     return Order.objects.filter(status__in=PENDING_STATUSES, shipments__isnull=True).distinct()
@@ -441,3 +444,145 @@ def resolve_range(params):
     if key == "4m":
         return _first_of_month(today, 3), today, key, error
     return today - timedelta(days=6), today, "week", error
+
+
+# ---------------------------------------------------------------------------
+# Dashboard home: Today Report / Total Report / Courier Report
+# ---------------------------------------------------------------------------
+
+# (key, label, unit, tone) - the order of the cards in every courier box
+COURIER_CARDS = [
+    ("requested", "Parcel Requested (In Review)", "Taka", ""),
+    ("shipped", "Shipped (Pending)", "Taka", ""),
+    ("delivered", "Delivered", "Taka", ""),
+    ("return", "Return", "Taka", "danger"),
+    ("return_processing", "Return Processing", "Pcs", "danger"),
+    ("returned", "Returned", "Pcs", "danger"),
+    ("refunded", "Refunded", "Taka", ""),
+    ("token", "Token Print", "Taka", "success"),
+]
+
+# Words in the courier's own parcel status that mean the parcel is coming back
+_COURIER_RETURN_WORDS = ("return", "cancel")
+
+
+def _box():
+    return {"amount": ZERO, "orders": 0, "pcs": 0}
+
+
+def _add(box, fig):
+    box["amount"] += fig["total"]
+    box["orders"] += 1
+    box["pcs"] += fig["qty"]
+
+
+def _courier_bucket(order_status, shipment_status):
+    """Which Courier Report card an order belongs to (None = not shown there)."""
+    ship = (shipment_status or "").lower()
+    if order_status in (STATUS.PARCEL_REQUESTED, STATUS.SHIPPED):
+        if any(w in ship for w in _COURIER_RETURN_WORDS):
+            return "return"
+        return "requested" if order_status == STATUS.PARCEL_REQUESTED else "shipped"
+    return {
+        STATUS.DELIVERED: "delivered",
+        STATUS.RETURN_PROCESSING: "return_processing",
+        STATUS.RETURNED: "returned",
+        STATUS.REFUNDED: "refunded",
+        STATUS.TOKEN_PRINT: "token",
+    }.get(order_status)
+
+
+def _courier_title(option):
+    return f"{option.name} ({option.type})" if option.type else option.name
+
+
+def dashboard_snapshot():
+    """Every number of the dashboard home in ONE pass over the orders.
+
+    today  : orders placed today (Asia/Dhaka calendar day)
+    total  : all orders
+    couriers : one block per active courier, using the courier of the order's LATEST shipment
+
+    Money = each order's Grand Total (delivery once per order, discount already deducted),
+    exactly like the sales report.  "Sales" leaves out cancelled / returned / refunded /
+    return-processing orders (same rule as the Sales Report PDF).
+    """
+    from order.models import Shipment
+    from order.utils import confirmed_today_filter
+    from site_app.models import DeliveryOption
+
+    today = timezone.localdate()
+    confirmed_today_ids = set(
+        Order.objects.filter(confirmed_today_filter()).values_list("id", flat=True)
+    )
+
+    latest_shipment = {}
+    for order_id, courier_id, status in Shipment.objects.order_by("created_at", "id").values_list(
+        "order_id", "courier_id", "status"
+    ):
+        latest_shipment[order_id] = (courier_id, status or "")
+
+    options = list(DeliveryOption.objects.filter(is_active=True).order_by("id"))
+
+    t_keys = ("new", "sales", "confirmed", "cancel", "followup", "urgent", "products")
+    a_keys = ("sales", "confirmed", "cancel", "followup", "urgent", "pending_products")
+    today_r = {k: _box() for k in t_keys}
+    total_r = {k: _box() for k in a_keys}
+    courier_r = {o.id: {c[0]: _box() for c in COURIER_CARDS} for o in options}
+
+    for o in _orders_qs().iterator(chunk_size=500):
+        fig = order_figures(o)
+        st = o.status
+        is_today = timezone.localtime(o.created_at).date() == today
+        is_sale = st not in NOT_SALES_STATUSES
+        is_open_urgent = o.is_urgent and st not in URGENT_DONE_STATUSES
+
+        # ---- Total
+        if is_sale:
+            _add(total_r["sales"], fig)
+        if st == STATUS.CONFIRMED:
+            _add(total_r["confirmed"], fig)
+        if st == STATUS.CANCELLED:
+            _add(total_r["cancel"], fig)
+        if st == STATUS.FOLLOW_UP:
+            _add(total_r["followup"], fig)
+        if is_open_urgent:
+            _add(total_r["urgent"], fig)
+        if st in PENDING_STATUSES and o.id not in latest_shipment:
+            _add(total_r["pending_products"], fig)
+
+        # ---- Today
+        if is_today:
+            if st == STATUS.NEW:
+                _add(today_r["new"], fig)
+            if is_sale:
+                _add(today_r["sales"], fig)
+                _add(today_r["products"], fig)
+            if st == STATUS.CANCELLED:
+                _add(today_r["cancel"], fig)
+            if st == STATUS.FOLLOW_UP:
+                _add(today_r["followup"], fig)
+            if is_open_urgent:
+                _add(today_r["urgent"], fig)
+        if o.id in confirmed_today_ids:
+            _add(today_r["confirmed"], fig)
+
+        # ---- Courier
+        ship = latest_shipment.get(o.id)
+        if ship and ship[0] in courier_r:
+            bucket = _courier_bucket(st, ship[1])
+            if bucket:
+                _add(courier_r[ship[0]][bucket], fig)
+
+    couriers = []
+    for o in options:
+        couriers.append({
+            "id": o.id,
+            "title": _courier_title(o),
+            "cards": [
+                {"key": k, "label": label, "unit": unit, "tone": tone, "box": courier_r[o.id][k]}
+                for k, label, unit, tone in COURIER_CARDS
+            ],
+        })
+
+    return {"today": today_r, "total": total_r, "couriers": couriers}

@@ -30,7 +30,6 @@ class STATUS(models.TextChoices):
     TOKEN_PRINT = "token_print"
     READY_TO_SHIP = "ready_to_ship"
     PARCEL_REQUESTED = "parcel_requested"
-    PARCEL_CREATED = "parcel_created"
     SHIPPED = "shipped"
     DELIVERED = "delivered"
     CANCELLED = "cancelled"
@@ -349,3 +348,9 @@ class ORDER_ATTEMPT_STATUS(models.TextChoices):
     PARTIAL_SUCCESS = "partial_success", "Partial Success"
     CONVERTED = "converted", "Convert Order"
     FAILED = "failed", "Failed"
+
+class OTP_PURPOSE(models.TextChoices):
+    ORDER = "order", "Order"
+    BLOCKED = "blocked", "Blocked"
+    RESET_PASSWORD = "reset_password", "Reset Password"
+    OTHER = "other", "Other"    

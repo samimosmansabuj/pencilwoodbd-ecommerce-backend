@@ -25,13 +25,14 @@ from pencilwoodbd.choices import (
     CAMPAIGN_STATUS, STATUS, ORDER_REQUEST_STATUS, INVENTORY_TYPE, USER_TYPE,
 )
 from product.models import Product
+from tracking.models import VisitorProfile
 # Reuse the stock-alert threshold defined alongside the product stock views
 from product.views import STOCK_ALERT_THRESHOLD
 
 from .reports import (
     today_orders, pending_orders, product_wise_quantity, build_report, resolve_range,
     today_orders_by_kind, price_breakdown, grand_total_sum, order_figures,
-    TODAY_KINDS, TODAY_KIND_LABELS,
+    dashboard_snapshot, TODAY_KINDS, TODAY_KIND_LABELS,
 )
 
 class DashboardView(LoginRequiredMixin, View):
@@ -135,37 +136,48 @@ class DashboardView(LoginRequiredMixin, View):
     def get_total_customer_count(self):
         return CustomUser.objects.filter(user_type=USER_TYPE.CUSTOMER).count()
 
-    def get(self, request):
+    def build_context(self, request):
+        """Everything main_wrapper.html needs (also used when a dashboard row is refreshed by htmx)."""
         orders = Order.objects.all().order_by("-created_at")
-
         is_staff = request.user.user_type == USER_TYPE.STAFF
         is_admin = request.user.user_type in [USER_TYPE.ADMIN, USER_TYPE.SUPER_ADMIN]
 
+        snap = dashboard_snapshot()
         context = {
             "orders": attach_campaign_summary(list(orders.prefetch_related("order_items")[:10])),
+            "status_choices": STATUS.choices,
+            "running_campaigns": self.get_running_campaigns(),
+            # numbers of the original dashboard cards (Sales & Views, Total Orders / Sales / Visits)
             "today_order_count": self.get_today_order_count(orders),
             "pending_order_count": pending_orders().count(),
             "pending_product_qty": self.get_pending_product_qty(),
             "new_orders_count": self.new_orders_count(orders),
             "today_confirmed_count": self.get_today_confirmed_count(orders),
-            "status_amounts": self.get_status_amounts(orders),
-            "status_counts": self.get_status_counts(orders),
             "total_orders": orders.count(),
+            "total_visits": VisitorProfile.objects.count(),
             "new_order_request_count": self.new_order_request_count(),
             "urgent_count": self.get_urgent_count(orders),
             "short_in_stock_count": self.get_short_in_stock_count(),
             "out_of_stock_count": self.get_out_of_stock_count(),
             "total_customer_count": self.get_total_customer_count(),
-            "status_choices": STATUS.choices,
-            "running_campaigns": self.get_running_campaigns(),
+            # Today Report / Total Report / Courier Report
+            "today_report": snap["today"],
+            "total_report": snap["total"],
+            "courier_report": snap["couriers"],
+            # staff do not see sales money; only admins can generate the sales PDF
+            "show_sales_money": not is_staff,
+            "can_generate_pdf": is_admin,
         }
-
         if not is_staff:
             context["total_order_amount"] = self.get_total_order_amount(orders)
             context["today_sales_amount"] = self.get_today_sales_amount(orders)
         else:
             context["total_order_amount"] = None
             context["today_sales_amount"] = None
+        return context
+
+    def get(self, request):
+        context = self.build_context(request)
 
         if request.htmx:
             return render(request, "db_home/main_wrapper.html", context)
@@ -343,6 +355,35 @@ class SalesReportView(LoginRequiredMixin, View):
 
         status = 200 if context["report_allowed"] else 403
         return render(request, "db_report/sales_report.html", context, status=status)
+
+
+class SalesReportPrintView(SalesReportView):
+    """Print-ready sales report (browser "Save as PDF").
+
+    ?scope=today  -> today only
+    ?scope=total  -> from the first order until today
+    """
+
+    def get(self, request):
+        if not self.is_allowed(request.user):
+            return HttpResponseForbidden("Reports are only available for admin.")
+
+        today = timezone.localdate()
+        scope = "today" if request.GET.get("scope") == "today" else "total"
+        if scope == "today":
+            start = end = today
+        else:
+            first = Order.objects.order_by("created_at").values_list("created_at", flat=True).first()
+            start = timezone.localtime(first).date() if first else today
+            end = today
+
+        return render(request, "db_report/sales_report_print.html", {
+            "report": build_report(start, end),
+            "scope": scope,
+            "scope_label": "Today Sales Report" if scope == "today" else "Total Sales Report",
+            "generated_at": timezone.localtime(),
+            "generated_by": request.user,
+        })
 
 
 def _csv_safe(value):

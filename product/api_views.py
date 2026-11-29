@@ -29,6 +29,7 @@ from .models import Wishlist, ProductFeature, ProductFAQ, ReviewSettings, clean_
 from django.http import JsonResponse
 from pencilwoodbd.extra_module import safe_error_message
 from pencilwoodbd.throttles import OTPSendRateThrottle, OTPVerifyRateThrottle
+from tracking.otp_log import log_otp_sent, record_otp_input
 
 
 class CategoryAPIViews(views.APIView):
@@ -335,23 +336,27 @@ class SendOTPAPIView(APIView):
         try:
             with transaction.atomic():
                 # ===== REAL SMS SEND (temporarily disabled for local testing) =====
-                response = self.send_message(phone, otp)
-                if (
-                    response.get("ErrorCode") == 0 and
-                    response.get("Data") and
-                    response["Data"][0].get("MessageErrorCode") == 0 and
-                    response["Data"][0].get("MessageErrorDescription") == "Success"
-                ):
-                    OTPVerification.objects.create(phone=phone, otp=otp)
-                    return Response({"success": True, "message": "OTP Sent"})
-                else:
-                    return Response({"success": False, "message": "OTP Sending Failed", "response": response})
+                # response = self.send_message(phone, otp)
+                # if (
+                #     response.get("ErrorCode") == 0 and
+                #     response.get("Data") and
+                #     response["Data"][0].get("MessageErrorCode") == 0 and
+                #     response["Data"][0].get("MessageErrorDescription") == "Success"
+                # ):
+                #     OTPVerification.objects.create(phone=phone, otp=otp)
+                #     log_otp_sent(request, phone, True, response)
+                #     return Response({"success": True, "message": "OTP Sent"})
+                # else:
+                #     log_otp_sent(request, phone, False, response, "OTP Sending Failed")
+                #     return Response({"success": False, "message": "OTP Sending Failed", "response": response})
 
                 # ===== CONSOLE-ONLY MODE (local testing) =====
-                # OTPVerification.objects.create(phone=phone, otp=otp)
-                # print(f"\n{'='*40}\n[TEST MODE] OTP for {phone}: {otp}\n{'='*40}\n")
-                # return Response({"success": True, "message": "OTP Sent (check console)"})
+                OTPVerification.objects.create(phone=phone, otp=otp)
+                print(f"\n{'='*40}\n[TEST MODE] OTP for {phone}: {otp}\n{'='*40}\n")
+                log_otp_sent(request, phone, True, {"console_mode": True})
+                return Response({"success": True, "message": "OTP Sent (check console)"})
         except Exception as e:
+            log_otp_sent(request, phone, False, None, str(e))
             return Response({"success": False, "message": safe_error_message(e)})
         
 class VerifyOTPAPIView(APIView):
@@ -369,6 +374,7 @@ class VerifyOTPAPIView(APIView):
             if not otp_obj:
                 return Response({"verified": False, "message": "No OTP found"})
             if otp_obj.is_expired():
+                record_otp_input(phone, otp, False)
                 return Response({"verified": False, "message": "OTP expired"})
             if otp_obj.is_locked:
                 return Response(
@@ -376,6 +382,7 @@ class VerifyOTPAPIView(APIView):
                     status=429,
                 )
             if otp_obj.otp != otp:
+                record_otp_input(phone, otp, False)
                 otp_obj.register_failed_attempt()
                 if otp_obj.is_locked:
                     return Response(
@@ -385,6 +392,7 @@ class VerifyOTPAPIView(APIView):
                 return Response({"verified": False, "message": "Invalid OTP"})
             otp_obj.is_verified = True
             otp_obj.save(update_fields=["is_verified"])
+            record_otp_input(phone, otp, True)
             return Response({"verified": True})
         except Exception as e:
             return Response({"verified": False, "message": safe_error_message(e)})

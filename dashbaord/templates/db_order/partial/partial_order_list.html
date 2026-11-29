@@ -43,6 +43,13 @@
     </div>
     {% endif %}
 
+    {% if created_today %}
+    <div class="alert alert-info py-2 d-flex align-items-center justify-content-between">
+        <span><i class="bi bi-funnel me-1"></i> Showing only orders <b>received today</b></span>
+        <a data-no-merge="*" href="{% url 'order_list' %}?status=all" hx-get="{% url 'order_list' %}?status=all" hx-target="#content-area" hx-push-url="true">Clear filter</a>
+    </div>
+    {% endif %}
+
     {% if pending_booking %}
     <div class="alert alert-warning py-2 d-flex align-items-center justify-content-between">
         <span><i class="bi bi-funnel me-1"></i> Showing only <b>pending orders</b> (courier booking / parcel request not done yet)</span>
@@ -53,7 +60,7 @@
     <!-- =========================
          ORDER STATUS TABS
     ========================== -->
-    <div data-no-merge="urgent,confirmed_today,pending" class="product-count d-flex align-items-center gap-3 gap-lg-4 mb-4 fw-medium flex-wrap font-text1">
+    <div data-no-merge="urgent,confirmed_today,created_today,pending" class="product-count d-flex align-items-center gap-3 gap-lg-4 mb-4 fw-medium flex-wrap font-text1">
 
         {% comment %} Tabs come from the view (status_tabs): one tab per STATUS choice, with counts that
         follow the current search / product / date / user filters. A new status shows up here by itself. {% endcomment %}

@@ -75,6 +75,8 @@ def record_restricted_attempt(request, phone, gate, source):
             "name": pick("name"), "address": pick("address"), "district": pick("district"),
             "utm_source": data.get("utm_source"), "utm_medium": data.get("utm_medium"),
             "utm_campaign": data.get("utm_campaign"),
+            "landing_page_code": (data.get("landing_page_code") or "")[:100] or None,
+            "page_url": (data.get("page_url") or request.META.get("HTTP_REFERER") or "")[:500],
         }
         if attempt:
             for key, value in fields.items():

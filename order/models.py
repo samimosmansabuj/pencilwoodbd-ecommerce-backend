@@ -613,6 +613,8 @@ class OrderAttempt(models.Model):
     products = models.JSONField(default=list, blank=True)
 
     source = models.CharField(max_length=100, blank=True, null=True)
+    landing_page_code = models.CharField(max_length=100, blank=True, null=True)
+    page_url = models.CharField(max_length=500, blank=True, default="")
     utm_source = models.CharField(max_length=100, blank=True, null=True)
     utm_medium = models.CharField(max_length=100, blank=True, null=True)
     utm_campaign = models.CharField(max_length=255, blank=True, null=True)

@@ -32,6 +32,10 @@
     <a href="{% url 'add_order_request' %}" class="btn btn-outline-primary px-4 mb-3 ms-2">
         <i class="bi bi-plus-lg me-2"></i>Add Order Request
     </a>
+    <button type="button" class="btn btn-outline-light px-4 mb-3 ms-2"
+        onclick="var el=document.getElementById('courier-report'); if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}">
+        Courier Report
+    </button>
 
     {% if running_campaigns %}
     <div class="row g-3 mb-3" id="running-campaigns">
@@ -262,14 +266,9 @@
                         <div class="wh-42 d-flex align-items-center justify-content-center rounded-circle bg-info bg-opacity-10 text-info">
                             <span class="material-icons-outlined fs-5">visibility</span>
                         </div>
-                        <div>
-                            <span class="text-danger d-flex align-items-center">
-                                -35%<i class="material-icons-outlined">expand_less</i>
-                            </span>
-                        </div>
                     </div>
-                    <div>
-                        <h4 class="mb-0">1K</h4>
+                    <div role="button" hx-get="{% url 'visitor_list' %}" hx-target="#content-area" hx-push-url="true" title="Click to see the visitors">
+                        <h4 class="mb-0">{{ total_visits }}</h4>
                         <p class="mb-3">Total Visits</p>
                         <div id="chart3"></div>
                     </div>
@@ -279,124 +278,73 @@
     </div>
     <!--end row-->
 
-    <!-- ORDER STATUS -->
-    <div class="row mt-4 g-3 flex-lg-nowrap">
+    {% include 'db_home/partial/dashboard_report_style.html' %}
+    {% url 'order_list' as order_list_url %}
+    {% url 'today_order_products' as today_products_url %}
+    {% url 'pending_products' as pending_products_url %}
 
-        <div class="col-12 col-lg d-flex">
-            <div class="card rounded-4 w-100">
-                <div class="card-body text-center" role="button" title="Click to see today's orders product wise"
-                    data-bs-toggle="modal" data-bs-target="#todayOrderModal"
-                    hx-get="{% url 'today_order_products' %}" hx-target="#todayOrderModalBody" hx-trigger="click"
-                    style="cursor:pointer;">
-                    <div class="mb-2">
-                        <span class="material-icons-outlined fs-3 text-primary">today</span>
-                    </div>
-                    {% if today_sales_amount is not None %}
-                        <h4 class="mb-0">৳{{ today_sales_amount|default:0 }}</h4>
-                        <p class="mb-0 fs-6 fw-bold">Today's Sales</p>
-                        <small class="text-primary">
-                            {{ today_order_count }} order{{ today_order_count|pluralize }} &rsaquo;
-                        </small>
+
+    <!-- TODAY REPORT -->
+    <section class="dr-section" id="today-report">
+        <div class="dr-head">
+            <h5 class="dr-title">Today Report</h5>
+            {% if can_generate_pdf %}
+            <a class="dr-pdf" href="{% url 'sales_report_print' %}?scope=today" target="_blank" rel="noopener">Generate today Sales report PDF</a>
+            {% endif %}
+        </div>
+        <div class="dr-grid">
+            {% include 'db_home/partial/report_card.html' with label="New order" value=today_report.new.amount unit="Taka" orders=today_report.new.orders url=order_list_url|add:"?status=new&created_today=1" %}
+            {% include 'db_home/partial/report_card.html' with label="Today Sales" value=today_report.sales.amount unit="Taka" orders=today_report.sales.orders modal_url=today_products_url modal_target="#todayOrderModal" modal_body="#todayOrderModalBody" sales_only=1 %}
+            {% include 'db_home/partial/report_card.html' with label="Today Confirmed" value=today_report.confirmed.amount unit="Taka" orders=today_report.confirmed.orders modal_url=today_products_url|add:"?type=confirm" modal_target="#todayOrderModal" modal_body="#todayOrderModalBody" %}
+            {% include 'db_home/partial/report_card.html' with label="Today Cancel" value=today_report.cancel.amount unit="Taka" orders=today_report.cancel.orders modal_url=today_products_url|add:"?type=cancel" modal_target="#todayOrderModal" modal_body="#todayOrderModalBody" %}
+            {% include 'db_home/partial/report_card.html' with label="Today Followup" value=today_report.followup.amount unit="Taka" orders=today_report.followup.orders url=order_list_url|add:"?status=follow_up&created_today=1" %}
+            {% include 'db_home/partial/report_card.html' with label="Today Urgent" tone="danger" value=today_report.urgent.amount unit="Taka" orders=today_report.urgent.orders url=order_list_url|add:"?status=all&urgent=1&created_today=1" %}
+            {% include 'db_home/partial/report_card.html' with label="Today Sales products List" value=today_report.products.pcs unit="Pcs" orders=today_report.products.orders modal_url=today_products_url modal_target="#todayOrderModal" modal_body="#todayOrderModalBody" %}
+        </div>
+    </section>
+
+    <!-- TOTAL REPORT -->
+    <section class="dr-section" id="total-report">
+        <div class="dr-head">
+            <h5 class="dr-title">Total Report</h5>
+            {% if can_generate_pdf %}
+            <a class="dr-pdf" href="{% url 'sales_report_print' %}?scope=total" target="_blank" rel="noopener">Generate Sales report PDF</a>
+            {% endif %}
+        </div>
+        <div class="dr-grid">
+            {% include 'db_home/partial/report_card.html' with label="Total Sales" value=total_report.sales.amount unit="Taka" orders=total_report.sales.orders url=order_list_url|add:"?status=all" sales_only=1 %}
+            {% include 'db_home/partial/report_card.html' with label="Total Confirmed" value=total_report.confirmed.amount unit="Taka" orders=total_report.confirmed.orders url=order_list_url|add:"?status=confirmed" %}
+            {% include 'db_home/partial/report_card.html' with label="Total Cancel" value=total_report.cancel.amount unit="Taka" orders=total_report.cancel.orders url=order_list_url|add:"?status=cancelled" %}
+            {% include 'db_home/partial/report_card.html' with label="Total Followup" value=total_report.followup.amount unit="Taka" orders=total_report.followup.orders url=order_list_url|add:"?status=follow_up" %}
+            {% include 'db_home/partial/report_card.html' with label="Total Urgent" tone="danger" value=total_report.urgent.amount unit="Taka" orders=total_report.urgent.orders url=order_list_url|add:"?status=all&urgent=1" %}
+            {% include 'db_home/partial/report_card.html' with label="Total Sales pending products List" value=total_report.pending_products.pcs unit="Pcs" orders=total_report.pending_products.orders modal_url=pending_products_url modal_target="#pendingProductsModal" modal_body="#pendingProductsModalBody" %}
+        </div>
+    </section>
+
+    <!-- COURIER REPORT -->
+    <section class="dr-section dr-courier-wrap" id="courier-report">
+        <div class="dr-head">
+            <h5 class="dr-title">Courier Report</h5>
+        </div>
+        {% for courier in courier_report %}
+        <div class="dr-courier">
+            <h6 class="dr-title">{{ courier.title }}</h6>
+            <div class="dr-grid">
+                {% for card in courier.cards %}
+                    {% if card.unit == "Pcs" %}
+                        {% include 'db_home/partial/report_card.html' with label=card.label value=card.box.pcs unit=card.unit orders=card.box.orders tone=card.tone %}
                     {% else %}
-                        <h6 class="mb-0">Not available for staff</h6>
-                        <p class="mb-0 fs-6 fw-bold">Today's Sales</p>
+                        {% include 'db_home/partial/report_card.html' with label=card.label value=card.box.amount unit=card.unit orders=card.box.orders tone=card.tone %}
                     {% endif %}
-                </div>
+                {% endfor %}
             </div>
         </div>
+        {% empty %}
+        <div class="text-secondary small pb-3">No active courier found. Add one from Delivery Options.</div>
+        {% endfor %}
+    </section>
+    <!-- END REPORTS -->
 
-        <div class="col-12 col-lg d-flex">
-            <div class="card rounded-4 w-100">
-                <div class="card-body text-center">
-                    <div class="mb-2">
-                        <span class="material-icons-outlined fs-3 text-info">hourglass_top</span>
-                    </div>
-                    <h4 class="mb-0">৳{{ status_amounts.follow_up|default:0 }}</h4>
-                    <p class="mb-0 fs-6 fw-bold">Followup</p>
-                    <small class="text-secondary">
-                        {{ status_counts.follow_up|default:0 }} order{{ status_counts.follow_up|pluralize }}
-                    </small>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-12 col-lg d-flex">
-            <div class="card rounded-4 w-100">
-                <div class="card-body text-center">
-                    <div class="mb-2">
-                        <span class="material-icons-outlined fs-3 text-success">task_alt</span>
-                    </div>
-                    <h4 class="mb-0">৳{{ status_amounts.confirmed|default:0 }}</h4>
-                    <p class="mb-0 fs-6 fw-bold">Confirmed</p>
-                    <small class="text-secondary">
-                        {{ status_counts.confirmed|default:0 }} order{{ status_counts.confirmed|pluralize }}
-                    </small>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-12 col-lg d-flex">
-            <div class="card rounded-4 w-100">
-                <div class="card-body text-center">
-                    <div class="mb-2">
-                        <span class="material-icons-outlined fs-3 text-success">local_shipping</span>
-                    </div>
-                    <h4 class="mb-0">৳{{ status_amounts.shipped|default:0 }}</h4>
-                    <p class="mb-0 fs-6 fw-bold">Shipped</p>
-                    <small class="text-secondary">
-                        {{ status_counts.shipped|default:0 }} order{{ status_counts.shipped|pluralize }}
-                    </small>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-12 col-lg d-flex">
-            <div class="card rounded-4 w-100">
-                <div class="card-body text-center">
-                    <div class="mb-2">
-                        <span class="material-icons-outlined fs-3 text-purple">done_all</span>
-                    </div>
-                    <h4 class="mb-0">৳{{ status_amounts.delivered|default:0 }}</h4>
-                    <p class="mb-0 fs-6 fw-bold">Delivered</p>
-                    <small class="text-secondary">
-                        {{ status_counts.delivered|default:0 }} order{{ status_counts.delivered|pluralize }}
-                    </small>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-12 col-lg d-flex">
-            <div class="card rounded-4 w-100">
-                <div class="card-body text-center">
-                    <div class="mb-2">
-                        <span class="material-icons-outlined fs-3 text-danger">cancel</span>
-                    </div>
-                    <h4 class="mb-0">৳{{ status_amounts.cancelled|default:0 }}</h4>
-                    <p class="mb-0 fs-6 fw-bold">Cancelled</p>
-                    <small class="text-secondary">
-                        {{ status_counts.cancelled|default:0 }} order{{ status_counts.cancelled|pluralize }}
-                    </small>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-12 col-lg d-flex">
-            <div class="card rounded-4 w-100">
-                <div class="card-body text-center">
-                    <div class="mb-2">
-                        <span class="material-icons-outlined fs-3 text-warning">undo</span>
-                    </div>
-                    <h4 class="mb-0">৳{{ status_amounts.returned_refund|default:0 }}</h4>
-                    <p class="mb-0 fs-6 fw-bold">Returned + Refund</p>
-                    <small class="text-secondary">
-                        {{ status_counts.returned_refund|default:0 }} order{{ status_counts.returned_refund|pluralize }}
-                    </small>
-                </div>
-            </div>
-        </div>
-
-    </div>
-    <!-- END ORDER Status -->
 
     <div class="card mt-4">
         <div class="card-body">
