@@ -32,6 +32,8 @@ from pencilwoodbd.choices import (
 )
 
 # Models
+from tracking.otp_log import attach_latest_otp, otp_actions_for_phone
+from tracking.where import attach_where
 from .models import Order, OrderRequest, OrderItem, OrderRequestItem, Shipment, TelegramBotConfig, OrderAttempt, OrderActivityLog, OrderAutoAssignSetting
 from product.models import Product, ProductVariant, Category
 from authentication.courier_restricted import clear_restricted_count, restricted_new_count, restricted_watermark
@@ -562,7 +564,7 @@ class OrderView(LoginRequiredMixin, View):
 
     PREFERRED_TAB_ORDER = [
         "new", "follow_up", "confirmed", "hold", "ready_to_ship", "parcel_requested",
-        "parcel_created", "shipped", "delivered", "cancelled", "token_print",
+        "shipped", "delivered", "cancelled", "token_print",
         "return_processing", "returned", "refunded",
     ]
 
@@ -609,7 +611,12 @@ class OrderView(LoginRequiredMixin, View):
         orders = self.apply_common_filters(orders, request)
 
         if request.GET.get("urgent") == "1":
-            orders = orders.filter(is_urgent=True)
+            orders = orders.filter(is_urgent=True).exclude(
+                status__in=[STATUS.DELIVERED, STATUS.CANCELLED, STATUS.RETURNED, STATUS.REFUNDED]
+            )
+
+        if request.GET.get("created_today") == "1":
+            orders = orders.filter(created_at__date=timezone.localdate())
 
         if request.GET.get("confirmed_today") == "1":
             orders = orders.filter(confirmed_today_filter())
@@ -666,6 +673,7 @@ class OrderView(LoginRequiredMixin, View):
             "urgent_tab_count": urgent_tab_count,
             "current_status": request.GET.get("status", "all"),
             "confirmed_today": request.GET.get("confirmed_today") == "1",
+            "created_today": request.GET.get("created_today") == "1",
             "pending_booking": request.GET.get("pending") == "1",
             "current_search": request.GET.get("q", ""),
             "current_product_slug": request.GET.get("product", ""),
@@ -2600,29 +2608,7 @@ class OrderUrgentToggleView(LoginRequiredMixin, View):
 
         if request.htmx:
             if source == "dashboard":
-                dashboard_view = DashboardView()
-                orders_qs = Order.objects.all().order_by("-created_at")
-                is_staff = request.user.user_type == USER_TYPE.STAFF
-
-                context = {
-                    "orders": attach_campaign_summary(list(orders_qs.prefetch_related("order_items")[:10])),
-                    "today_order_count": dashboard_view.get_today_order_count(orders_qs),
-                    "new_orders_count": dashboard_view.new_orders_count(orders_qs),
-                    "status_amounts": dashboard_view.get_status_amounts(orders_qs),
-                    "total_orders": orders_qs.count(),
-                    "new_order_request_count": dashboard_view.new_order_request_count(),
-                    "urgent_count": dashboard_view.get_urgent_count(orders_qs),
-                    "short_in_stock_count": dashboard_view.get_short_in_stock_count(),
-                    "out_of_stock_count": dashboard_view.get_out_of_stock_count(),
-                    "total_customer_count": dashboard_view.get_total_customer_count(),
-                    "status_choices": STATUS.choices,
-                }
-                if not is_staff:
-                    context["total_order_amount"] = dashboard_view.get_total_order_amount(orders_qs)
-                    context["today_sales_amount"] = dashboard_view.get_today_sales_amount(orders_qs)
-                else:
-                    context["total_order_amount"] = None
-                    context["today_sales_amount"] = None
+                context = DashboardView().build_context(request)
 
                 response = render(request, "db_home/main_wrapper.html", context)
             else:
@@ -2688,6 +2674,8 @@ class OrderAttemptListView(LoginRequiredMixin, View):
         per_page = int(request.GET.get("per_page", 10))
         paginator = Paginator(attempts, per_page)
         attempts = paginator.get_page(page_number)
+        attach_latest_otp(attempts.object_list)
+        attach_where(attempts.object_list)
 
         return attempts, paginator, per_page, page_number
 
@@ -2728,6 +2716,7 @@ class OrderAttemptDetailView(LoginRequiredMixin, View):
     def get(self, request, id):
         attempt = get_object_or_404(OrderAttempt, id=id)
         context = {"attempt": attempt, "display_products": attempt.get_display_products(),
+                   "otp_actions": otp_actions_for_phone(attempt.phone),
                    "status_choices": OrderAttempt.STATUS_CHOICES,
                    "history": list(reversed(attempt.status_history or []))}
 

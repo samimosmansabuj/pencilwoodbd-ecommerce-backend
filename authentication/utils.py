@@ -200,14 +200,16 @@ def get_or_verify_otp_override(phone, otp_code=None):
 
     normalized_phone = normalize_bd_phone(phone) or phone
 
+    from tracking.otp_log import record_otp_input
+
     otp_obj = OTPVerification.objects.filter(phone=normalized_phone, otp=otp_code).last()
-    if not otp_obj:
-        return False
-    if otp_obj.is_expired():
+    if not otp_obj or otp_obj.is_expired():
+        record_otp_input(normalized_phone, otp_code, False)
         return False
 
     otp_obj.is_verified = True
     otp_obj.save(update_fields=["is_verified"])
+    record_otp_input(normalized_phone, otp_code, True)
     return True
 
 

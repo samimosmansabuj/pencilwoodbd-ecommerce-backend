@@ -1,17 +1,19 @@
 from collections import OrderedDict
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from urllib.parse import urlencode
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import render, get_object_or_404
 from django.utils import timezone
 from django.views import View
 
 from authentication.models import Customer
 from product.models import Product, ProductVariant
-from .models import ActivityEvent, VisitorProfile, EVENT_TYPE
+from .models import ActivityEvent, VisitorProfile, EVENT_TYPE, OTPAction, OTP_PURPOSE
+from .otp_log import OTP_OUTCOMES, OTP_OUTCOME_META
+from .where import attach_where
 
 FILTER_KEYS = ("q", "product", "variant", "event_type", "start_date", "end_date")
 
@@ -220,6 +222,8 @@ class VisitorListView(LoginRequiredMixin, View):
         paginator = Paginator(visitors, 30)
         page_obj = paginator.get_page(request.GET.get("page", 1))
 
+        attach_where(page_obj.object_list, code_attr=None, url_attr="landing_url", source_attr=None)
+
         if events_filtered:
             self._attach_matches(page_obj.object_list, filters)
 
@@ -310,3 +314,126 @@ class VisitorActivityView(LoginRequiredMixin, View):
         if request.htmx:
             return render(request, "db_tracking/partial/partial_visitor_activity_list.html", context)
         return render(request, "db_tracking/visitor_activity.html", context)
+
+
+OTP_FILTER_KEYS = ("q", "outcome", "purpose", "order_state", "start_date", "end_date")
+
+
+def _otp_outcome_q(name):
+    expired_before = timezone.now() - timedelta(minutes=OTPAction.OTP_VALID_MINUTES)
+    open_q = Q(send_ok=True, is_verified=False)
+    return {
+        "verified": Q(is_verified=True),
+        "wrong": open_q & Q(entered_count__gt=0),
+        "not_entered": open_q & Q(entered_count=0, created_at__lte=expired_before),
+        "waiting": open_q & Q(entered_count=0, created_at__gt=expired_before),
+        "send_failed": Q(send_ok=False),
+    }.get(name)
+
+
+class OTPActionListView(LoginRequiredMixin, View):
+    login_url = "admin_login"
+    per_page = 30
+
+    def get(self, request):
+        f = {k: (request.GET.get(k) or "").strip() for k in OTP_FILTER_KEYS}
+        if f["outcome"] not in OTP_OUTCOME_META:
+            f["outcome"] = ""
+        if f["purpose"] not in OTP_PURPOSE.values:
+            f["purpose"] = ""
+        if f["order_state"] not in ("ordered", "no_order"):
+            f["order_state"] = ""
+        for key in ("start_date", "end_date"):
+            if f[key] and not _parse_date(f[key]):
+                f[key] = ""
+
+        base = OTPAction.objects.all()
+        if f["q"]:
+            base = base.filter(
+                Q(phone__icontains=f["q"]) | Q(name__icontains=f["q"]) | Q(address__icontains=f["q"])
+                | Q(district__icontains=f["q"]) | Q(ip_address__icontains=f["q"])
+                | Q(customer__name__icontains=f["q"])
+            )
+        if f["purpose"]:
+            base = base.filter(purpose=f["purpose"])
+        if f["start_date"]:
+            base = base.filter(created_at__date__gte=_parse_date(f["start_date"]))
+        if f["end_date"]:
+            base = base.filter(created_at__date__lte=_parse_date(f["end_date"]))
+
+        counts = base.aggregate(
+            total=Count("id"),
+            verified=Count("id", filter=_otp_outcome_q("verified")),
+            wrong=Count("id", filter=_otp_outcome_q("wrong")),
+            not_entered=Count("id", filter=_otp_outcome_q("not_entered")),
+            waiting=Count("id", filter=_otp_outcome_q("waiting")),
+            send_failed=Count("id", filter=_otp_outcome_q("send_failed")),
+            ordered=Count("id", filter=Q(is_verified=True, order__isnull=False)),
+            no_order=Count("id", filter=Q(is_verified=True, order__isnull=True)),
+        )
+
+        actions = base
+        if f["outcome"]:
+            actions = actions.filter(_otp_outcome_q(f["outcome"]))
+        if f["order_state"] == "ordered":
+            actions = actions.filter(is_verified=True, order__isnull=False)
+        elif f["order_state"] == "no_order":
+            actions = actions.filter(is_verified=True, order__isnull=True)
+
+        actions = actions.select_related("visitor", "customer", "order", "order_attempt").order_by("-created_at")
+        paginator = Paginator(actions, self.per_page)
+        page_obj = paginator.get_page(request.GET.get("page", 1))
+
+        rows = self._build_rows(page_obj.object_list)
+        qs = urlencode({k: v for k, v in f.items() if v})
+
+        context = {
+            "actions": page_obj,
+            "rows": rows,
+            "paginator": paginator,
+            "filters": f,
+            "counts": counts,
+            "outcomes": OTP_OUTCOMES,
+            "cards": [(key, label, counts[key]) for key, label, _ in OTP_OUTCOMES],
+            "purposes": OTP_PURPOSE.choices,
+            "qs": qs,
+            "page_url": request.path,
+            "target_id": "otp-tab-content",
+            "active_tab": "otp",
+        }
+        if request.htmx:
+            return render(request, "db_tracking/partial/partial_otp_action_list.html", context)
+        return render(request, "db_tracking/otp_action_list.html", context)
+
+    @staticmethod
+    def _build_rows(actions):
+        from order.models import OrderAttempt
+
+        actions = attach_where(actions)
+        phones = {a.phone for a in actions if not a.order_attempt_id}
+        later_attempts = {}
+        if phones:
+            for attempt in OrderAttempt.objects.filter(phone__in=phones).order_by("created_at"):
+                later_attempts.setdefault(attempt.phone, []).append(attempt)
+
+        rows = []
+        for a in actions:
+            attempt = a.order_attempt
+            if not attempt:
+                attempt = next(
+                    (x for x in later_attempts.get(a.phone, []) if x.created_at >= a.created_at - timedelta(hours=1)),
+                    None,
+                )
+            label, badge = OTP_OUTCOME_META[a.outcome]
+            rows.append({
+                "action": a,
+                "outcome": a.outcome,
+                "outcome_label": label,
+                "outcome_badge": badge,
+                "attempt": attempt,
+                "name": a.name or (attempt.name if attempt else "") or "",
+                "address": a.address or (attempt.address if attempt else "") or "",
+                "district": a.district or (attempt.district if attempt else "") or "",
+                "display_products": OrderAttempt(products=a.products).get_display_products() if a.products else [],
+            })
+        return rows

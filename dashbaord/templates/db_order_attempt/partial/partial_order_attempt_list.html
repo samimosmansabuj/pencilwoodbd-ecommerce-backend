@@ -19,6 +19,8 @@
         </div>
     </div>
 
+    {% include "db_tracking/partial/activity_tabs.html" with active_tab="attempts" %}
+
     {% if restricted_total or restricted_filter %}
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
         <a class="btn btn-sm {% if not restricted_filter %}btn-primary{% else %}btn-outline-secondary{% endif %}" data-no-merge="*"
@@ -92,8 +94,8 @@
                     <table class="table align-middle">
                         <thead class="table-light">
                             <tr>
-                                <th>ID</th><th>Name</th><th>Phone</th><th>District</th>
-                                <th>Items</th><th>Status</th><th>Note</th><th>Last Updated</th><th>Action</th>
+                                <th>ID</th><th>Name</th><th>Phone</th><th>Where</th><th>District</th>
+                                <th>Items</th><th>Status</th><th>OTP</th><th>Note</th><th>Last Updated</th><th>Action</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -114,11 +116,18 @@
                                     {% if attempt.courier_restriction.last_at > restricted_mark %}<span class="badge bg-warning text-dark">NEW</span>{% endif %}
                                     {% endif %}
                                 </td>
+                                <td>{% include "db_tracking/partial/where_cell.html" with obj=attempt %}</td>
                                 <td>{{ attempt.district|default:"—" }}</td>
                                 <td>{{ attempt.total_items }}</td>
                                 <td>
                                     <button type="button" class="badge border-0 {{ attempt.status_badge_class }}" data-bs-toggle="modal"
                                         data-bs-target="#attemptStatus{{ attempt.id }}">{{ attempt.get_status_display }} <i class="bi bi-pencil"></i></button>
+                                </td>
+                                <td>
+                                    {% if attempt.otp %}
+                                        <a class="badge {{ attempt.otp.outcome_badge }} text-decoration-none" href="{% url 'otp_action_list' %}?q={{ attempt.phone }}"
+                                           title="OTP sent {{ attempt.otp.created_at|date:'d M Y, h:i A' }}">{{ attempt.otp.outcome_label }}</a>
+                                    {% else %}—{% endif %}
                                 </td>
                                 <td style="max-width:200px;white-space:normal;">{{ attempt.note|default:"—"|truncatechars:60 }}</td>
                                 <td>{{ attempt.updated_at|date:"d M Y, h:i A" }}</td>
@@ -135,7 +144,7 @@
                                 </td>
                             </tr>
                         {% empty %}
-                            <tr><td colspan="9" class="text-center py-5">No Order Attempts Found</td></tr>
+                            <tr><td colspan="11" class="text-center py-5">No Order Attempts Found</td></tr>
                         {% endfor %}
                         </tbody>
                     </table>

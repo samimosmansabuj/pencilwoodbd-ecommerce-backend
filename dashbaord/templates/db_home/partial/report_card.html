@@ -1,0 +1,18 @@
+{# One small report card. Params: label, value, unit, orders, tone (danger|success|""), url, modal_url, modal_target, modal_body, sales_only #}
+{% if modal_url %}
+<div class="dr-card dr-click {{ tone }}" role="button" data-bs-toggle="modal" data-bs-target="{{ modal_target }}"
+     hx-get="{{ modal_url }}" hx-target="{{ modal_body }}" hx-trigger="click" title="Click to see details">
+{% elif url %}
+<div class="dr-card dr-click {{ tone }}" role="button" hx-get="{{ url }}" hx-target="#content-area" hx-push-url="true"
+     title="Click to see the orders">
+{% else %}
+<div class="dr-card {{ tone }}">
+{% endif %}
+    <div class="dr-label">{{ label }}</div>
+    {% if sales_only and not show_sales_money %}
+        <div class="dr-value dr-muted">Not available for staff</div>
+    {% else %}
+        <div class="dr-value">{{ value|default:0|floatformat:"-2" }} <span class="dr-unit">{{ unit }}</span></div>
+        <div class="dr-sub">{{ orders|default:0 }} order{{ orders|pluralize }}</div>
+    {% endif %}
+</div>

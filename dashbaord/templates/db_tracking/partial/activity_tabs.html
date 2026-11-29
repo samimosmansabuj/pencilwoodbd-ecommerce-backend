@@ -1,0 +1,20 @@
+<ul class="nav nav-tabs mb-4">
+    <li class="nav-item">
+        <a class="nav-link {% if active_tab == 'visitors' %}active{% endif %}" href="{% url 'visitor_list' %}">
+            <i class="material-icons-outlined align-middle me-1" style="font-size:18px;">visibility</i>
+            Visitors
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if active_tab == 'attempts' %}active{% endif %}" href="{% url 'order_attempt_list' %}">
+            <i class="material-icons-outlined align-middle me-1" style="font-size:18px;">shopping_cart_checkout</i>
+            Order Attempts
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if active_tab == 'otp' %}active{% endif %}" href="{% url 'otp_action_list' %}{% if active_tab == 'attempts' %}?purpose=order{% endif %}">
+            <i class="material-icons-outlined align-middle me-1" style="font-size:18px;">sms</i>
+            OTP Actions
+        </a>
+    </li>
+</ul>

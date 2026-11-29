@@ -18,17 +18,22 @@ def customers_by_phone(phone):
 
 def verify_phone_otp(phone, otp_code):
     from site_app.models import OTPVerification
+    from tracking.otp_log import record_otp_input
 
     if not phone or not otp_code:
         return False
-    otp = OTPVerification.objects.filter(phone=normalize_bd_phone(phone) or phone).order_by("-id").first()
+    normalized = normalize_bd_phone(phone) or phone
+    otp = OTPVerification.objects.filter(phone=normalized).order_by("-id").first()
     if not otp or otp.is_expired() or otp.is_locked:
+        record_otp_input(normalized, otp_code, False)
         return False
     if otp.otp != str(otp_code).strip():
         otp.register_failed_attempt()
+        record_otp_input(normalized, otp_code, False)
         return False
     otp.is_verified = True
     otp.save(update_fields=["is_verified"])
+    record_otp_input(normalized, otp_code, True)
     return True
 
 

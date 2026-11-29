@@ -1,0 +1,138 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ scope_label }} | {{ report.start|date:"d M Y" }}{% if report.start != report.end %} - {{ report.end|date:"d M Y" }}{% endif %}</title>
+  <style>
+    @page { size: A4; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body { font-family: "Noto Sans", Arial, sans-serif; color: #111; font-size: 12px; margin: 0; background: #f3f4f6; }
+    .page { max-width: 210mm; margin: 0 auto; padding: 14mm 12mm; background: #fff; }
+    .bar { max-width: 210mm; margin: 0 auto; padding: 10px 12mm; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+    .bar button { padding: 8px 18px; border: 0; border-radius: 6px; background: #1f4e78; color: #fff; font-size: 13px; cursor: pointer; }
+    .bar span { color: #555; font-size: 12px; }
+    h1 { font-size: 20px; margin: 0 0 2px; }
+    h2 { font-size: 14px; margin: 20px 0 6px; padding-bottom: 3px; border-bottom: 2px solid #1f4e78; color: #1f4e78; }
+    .meta { color: #555; margin-bottom: 10px; }
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .box { border: 1px solid #cfd4dc; border-radius: 6px; padding: 7px 9px; }
+    .box small { display: block; color: #555; font-size: 10px; }
+    .box b { font-size: 14px; }
+    .box.good b { color: #0a7a3d; } .box.bad b { color: #b42318; }
+    table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+    th, td { border: 1px solid #d5d9e0; padding: 4px 6px; text-align: left; }
+    th { background: #1f4e78; color: #fff; font-weight: 600; }
+    td.n, th.n { text-align: right; white-space: nowrap; }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; }
+    .note { color: #8a5a00; font-size: 11px; margin-top: 6px; }
+    @media print {
+      body { background: #fff; }
+      .bar { display: none; }
+      .page { padding: 0; max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <span>Choose <b>Save as PDF</b> as the printer in the print window.</span>
+    <button type="button" onclick="window.print()">Print / Save as PDF</button>
+  </div>
+
+  <div class="page">
+    <h1>{{ scope_label }}</h1>
+    <div class="meta">
+      Period: {{ report.start|date:"d M Y" }}{% if report.start != report.end %} to {{ report.end|date:"d M Y" }}{% endif %}
+      ({{ report.days }} day{{ report.days|pluralize }})
+      &middot; Generated {{ generated_at|date:"d M Y, h:i A" }} by {{ generated_by.get_full_name|default:generated_by.get_username }}
+    </div>
+
+    <h2>Summary</h2>
+    <div class="grid">
+      <div class="box"><small>All orders placed</small><b>{{ report.total_orders }}</b></div>
+      <div class="box"><small>Valid orders</small><b>{{ report.sales_orders }}</b></div>
+      <div class="box"><small>Cancelled / returned</small><b>{{ report.lost_orders }}</b></div>
+      <div class="box"><small>Pieces sold</small><b>{{ report.total_qty }}</b></div>
+
+      <div class="box"><small>Products total</small><b>{{ report.items_total|floatformat:2 }}</b></div>
+      <div class="box"><small>Shipping total</small><b>{{ report.shipping_total|floatformat:2 }}</b></div>
+      <div class="box"><small>Discount (coupon + extra)</small><b>{{ report.discount_total|floatformat:2 }}</b></div>
+      <div class="box good"><small>Total sales</small><b>{{ report.total_sales|floatformat:2 }}</b></div>
+
+      <div class="box"><small>Advance received</small><b>{{ report.advance_total|floatformat:2 }}</b></div>
+      <div class="box"><small>Due to collect</small><b>{{ report.due_to_collect|floatformat:2 }}</b></div>
+      <div class="box"><small>Product cost</small><b>{{ report.product_cost|floatformat:2 }}</b></div>
+      <div class="box"><small>Gross profit</small><b>{{ report.gross_profit|floatformat:2 }}</b></div>
+
+      <div class="box"><small>Total expense</small><b>{{ report.expense_total|floatformat:2 }}</b></div>
+      <div class="box {% if report.profit < 0 %}bad{% else %}good{% endif %}"><small>Estimated profit</small><b>{{ report.profit|floatformat:2 }}</b></div>
+      <div class="box"><small>Delivered ({{ report.delivered_count }} orders)</small><b>{{ report.delivered_total|floatformat:2 }}</b></div>
+      <div class="box {% if report.realized_profit < 0 %}bad{% else %}good{% endif %}"><small>Realized profit</small><b>{{ report.realized_profit|floatformat:2 }}</b></div>
+    </div>
+    {% if report.missing_cost_items %}
+    <div class="note">{{ report.missing_cost_items }} item(s) have no cost price, so profit may be higher than shown.</div>
+    {% endif %}
+
+    <h2>Status wise (all orders placed)</h2>
+    <table>
+      <thead><tr><th>Status</th><th class="n">Orders</th><th class="n">Amount</th></tr></thead>
+      <tbody>
+        {% for s in report.status_rows %}
+        <tr><td>{{ s.status }}</td><td class="n">{{ s.count }}</td><td class="n">{{ s.amount|floatformat:2 }}</td></tr>
+        {% empty %}<tr><td colspan="3">No orders in this period.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+
+    <h2>Product wise</h2>
+    <table>
+      <thead><tr><th>Product</th><th>Variant</th><th class="n">Pcs</th><th class="n">Sales</th><th class="n">Cost</th><th class="n">Profit</th></tr></thead>
+      <tbody>
+        {% for p in report.product_rows %}
+        <tr>
+          <td>{{ p.product }}</td><td>{{ p.variant|default:"-" }}</td>
+          <td class="n">{{ p.qty }}</td><td class="n">{{ p.amount|floatformat:2 }}</td>
+          <td class="n">{{ p.cogs|floatformat:2 }}{% if p.missing_cost %}*{% endif %}</td>
+          <td class="n">{{ p.profit|floatformat:2 }}</td>
+        </tr>
+        {% empty %}<tr><td colspan="6">No products sold in this period.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+
+    {% if report.expense_rows %}
+    <h2>Expense by category</h2>
+    <table>
+      <thead><tr><th>Category</th><th class="n">Entries</th><th class="n">Amount</th></tr></thead>
+      <tbody>
+        {% for e in report.expense_rows %}
+        <tr><td>{{ e.category }}</td><td class="n">{{ e.count }}</td><td class="n">{{ e.total|floatformat:2 }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+
+    {% if scope == "total" and report.day_rows %}
+    <h2>Day wise</h2>
+    <table>
+      <thead><tr><th>Date</th><th class="n">Orders</th><th class="n">Sales</th><th class="n">Advance</th><th class="n">Cost</th><th class="n">Expense</th><th class="n">Profit</th></tr></thead>
+      <tbody>
+        {% for d in report.day_rows %}
+        <tr>
+          <td>{{ d.date|date:"d M Y" }}</td><td class="n">{{ d.orders }}</td>
+          <td class="n">{{ d.sales|floatformat:2 }}</td><td class="n">{{ d.advance|floatformat:2 }}</td>
+          <td class="n">{{ d.cogs|floatformat:2 }}</td><td class="n">{{ d.expense|floatformat:2 }}</td>
+          <td class="n">{{ d.profit|floatformat:2 }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+
+  <script>
+    // Open the print window straight away so the report can be saved as PDF.
+    window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 400); });
+  </script>
+</body>
+</html>

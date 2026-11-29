@@ -17,6 +17,8 @@
     </div>
     <!--end breadcrumb-->
 
+    {% include "db_tracking/partial/activity_tabs.html" with active_tab="visitors" %}
+
     <div id="visitor-tab-content">
         {% include "db_tracking/partial/partial_visitor_list.html" %}
     </div>

@@ -6,6 +6,7 @@ from rest_framework.response import Response
 
 from authentication.utils import normalize_bd_phone
 from site_app.models import OrderOTPSetting, OTPVerification
+from tracking.otp_log import record_otp_input
 
 
 def detect_landing_source(request, cfg=None):
@@ -29,9 +30,11 @@ def order_otp_gate(request, phone, source, success_key="status", landing_code=No
         otp = OTPVerification.objects.filter(phone=norm).last()
         if otp and not otp.is_expired() and not otp.is_locked:
             if otp.otp == code:
-                otp.delete()  # one-time use
+                record_otp_input(norm, code, True)
+                otp.delete()  
                 return None
             otp.register_failed_attempt()
+        record_otp_input(norm, code, False)
     return Response(
         {success_key: False, "otp_required": True, "order_otp": True, "phone": norm, "message": "Please Verify Your OTP First."},
         status=status.HTTP_403_FORBIDDEN,

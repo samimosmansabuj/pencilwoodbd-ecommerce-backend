@@ -15,6 +15,7 @@
                         <th>Page Views</th>
                         <th>Visits</th>
                         <th>Source</th>
+                        <th>First Landing</th>
                         {% if events_filtered %}<th>Matched Activity (product / variant)</th>{% endif %}
                         <th>First Seen</th>
                         <th>Last Seen</th>
@@ -36,6 +37,7 @@
                         <td>{{ v.total_page_views }}</td>
                         <td>{{ v.total_visits }}</td>
                         <td>{{ v.utm_source|default:"direct" }}</td>
+                        <td>{% include "db_tracking/partial/where_cell.html" with obj=v %}</td>
                         {% if events_filtered %}
                         <td style="white-space:normal;min-width:260px;">
                             {% for m in v.matches %}
@@ -57,7 +59,7 @@
                         </td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="{% if events_filtered %}9{% else %}8{% endif %}" class="text-center py-4 text-secondary">No visitors found.</td></tr>
+                    <tr><td colspan="{% if events_filtered %}10{% else %}9{% endif %}" class="text-center py-4 text-secondary">No visitors found.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

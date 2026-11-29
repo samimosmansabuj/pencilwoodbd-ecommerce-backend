@@ -171,6 +171,7 @@ class ResetPasswordAPIView(APIView):
 
     def post(self, request):
         from site_app.models import OTPVerification
+        from tracking.otp_log import record_otp_input
 
         phone = normalize_bd_phone(request.data.get("phone", ""))
         otp_code = request.data.get("otp")
@@ -193,6 +194,7 @@ class ResetPasswordAPIView(APIView):
             if not otp_obj:
                 return Response({"status": False, "message": "Invalid OTP"}, status=400)
             if otp_obj.is_expired():
+                record_otp_input(phone, otp_code, False, "reset_password")
                 return Response({"status": False, "message": "OTP expired, please resend"}, status=400)
             if otp_obj.is_locked:
                 return Response(
@@ -201,12 +203,14 @@ class ResetPasswordAPIView(APIView):
                 )
             if otp_obj.otp != otp_code:
                 otp_obj.register_failed_attempt()
+                record_otp_input(phone, otp_code, False, "reset_password")
                 if otp_obj.is_locked:
                     return Response(
                         {"status": False, "message": "Too many attempts. Please request a new OTP."},
                         status=429,
                     )
                 return Response({"status": False, "message": "Invalid OTP"}, status=400)
+            record_otp_input(phone, otp_code, True, "reset_password")
 
             user = CustomUser.objects.filter(phone__in=phone_lookup_variants(phone)).first()
             if not user:

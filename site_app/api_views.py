@@ -810,6 +810,8 @@ class OrderAttemptAPIView(APIView):
                 )
 
             incoming_ids = {p["id"] for p in products_snapshot}
+            landing_page_code = (data.get("landing_page_code") or "")[:100] or None
+            page_url = (data.get("page_url") or request.META.get("HTTP_REFERER") or request.META.get("HTTP_ORIGIN") or "")[:500]
 
             with transaction.atomic():
                 existing_attempts = OrderAttempt.objects.filter(phone=phone).exclude(status="converted").order_by("-updated_at")
@@ -828,6 +830,8 @@ class OrderAttemptAPIView(APIView):
                     attempt.utm_source = data.get("utm_source") or attempt.utm_source
                     attempt.utm_medium = data.get("utm_medium") or attempt.utm_medium
                     attempt.utm_campaign = data.get("utm_campaign") or attempt.utm_campaign
+                    attempt.landing_page_code = landing_page_code or attempt.landing_page_code
+                    attempt.page_url = page_url or attempt.page_url
                     attempt.save()
                 else:
                     attempt = OrderAttempt.objects.create(
@@ -837,6 +841,8 @@ class OrderAttemptAPIView(APIView):
                         district=customer_data.get("district"),
                         products=products_snapshot,
                         source=data.get("source", "checkout"),
+                        landing_page_code=landing_page_code,
+                        page_url=page_url,
                         utm_source=data.get("utm_source"),
                         utm_medium=data.get("utm_medium"),
                         utm_campaign=data.get("utm_campaign"),
