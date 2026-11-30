@@ -618,6 +618,9 @@ class OrderView(LoginRequiredMixin, View):
         if request.GET.get("created_today") == "1":
             orders = orders.filter(created_at__date=timezone.localdate())
 
+        if request.GET.get("hide_cancelled") == "1":
+            orders = orders.exclude(status=STATUS.CANCELLED)
+
         if request.GET.get("confirmed_today") == "1":
             orders = orders.filter(confirmed_today_filter())
 
@@ -674,6 +677,7 @@ class OrderView(LoginRequiredMixin, View):
             "current_status": request.GET.get("status", "all"),
             "confirmed_today": request.GET.get("confirmed_today") == "1",
             "created_today": request.GET.get("created_today") == "1",
+            "hide_cancelled": request.GET.get("hide_cancelled") == "1",
             "pending_booking": request.GET.get("pending") == "1",
             "current_search": request.GET.get("q", ""),
             "current_product_slug": request.GET.get("product", ""),

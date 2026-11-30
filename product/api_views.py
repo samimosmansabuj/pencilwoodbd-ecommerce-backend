@@ -13,12 +13,13 @@ from django.shortcuts import get_object_or_404
 from decimal import Decimal
 from pencilwoodbd.choices import STATUS, PAYMENT_TYPE, PAYMENT_STATUS, CATEGORY_PRODUCT_STATUS, DELIVERY_TYPE, PRODUCT_GIFT_TYPE, REVIEW_STATUS
 from rest_framework.pagination import PageNumberPagination
-from django.db.models import Q, Avg
+from django.db.models import Q, Avg, Count
 from django.db.models import Prefetch
 from django.db.models import Prefetch, Case, When
 from authentication.utils import normalize_bd_phone
 
 import random
+import re
 import requests
 from rest_framework.views import APIView
 from django.conf import settings
@@ -449,6 +450,26 @@ def _listing_price_fields(p):
             price, discount_price = v.price, v.discount_price
     return {"price": price, "discount_price": discount_price}
 
+def _campaign_rows(products):
+    from campaigns.context import listing_campaign_fields
+    return listing_campaign_fields(products, "ECOM")
+
+def _listing_card(p, campaign_rows):
+    return {
+        "id": p.id,
+        "slug": p.slug,
+        "name": p.name,
+        **_listing_price_fields(p),
+        "image": p.primary_image,
+        "has_variants": p.has_variants,
+        "category": {
+            "id": p.category.id if p.category else None,
+            "name": p.category.name if p.category else ""
+        },
+        "last_update_at": p.updated_at.strftime("%Y-%m-%d %H:%M:%S"),
+        **({"campaign_listing": campaign_rows[p.id]} if p.id in campaign_rows else {}),
+    }
+
 def _serialize_category_node(category, request):
     return {
         "id": category.id,
@@ -537,29 +558,132 @@ class ProductListAPIView(APIView):
         paginator = ProductPagination()
         page = paginator.paginate_queryset(qs, request)
 
-        from campaigns.context import listing_campaign_fields
-        campaign_rows = listing_campaign_fields(page, "ECOM")
+        campaign_rows = _campaign_rows(page)
 
         return paginator.get_paginated_response({
             "status": True,
+            "data": [_listing_card(p, campaign_rows) for p in page]
+        })
+
+
+class RelatedProductsAPIView(APIView):
+    permission_classes = [AllowAny]
+
+    MAX_LIMIT = 12
+    STOP_WORDS = {"with", "for", "and", "the", "from", "set", "pcs", "pack"}
+
+    def get(self, request, slug):
+        current = get_object_or_404(
+            Product.objects.select_related("category").prefetch_related("tags"),
+            slug=slug,
+            status=CATEGORY_PRODUCT_STATUS.ACTIVE,
+            is_gift_only=False,
+        )
+
+        try:
+            limit = int(request.query_params.get("limit", 6))
+        except (TypeError, ValueError):
+            limit = 6
+        limit = max(1, min(limit, self.MAX_LIMIT))
+
+        base = (
+            Product.objects.filter(status=CATEGORY_PRODUCT_STATUS.ACTIVE, is_gift_only=False)
+            .exclude(id=current.id)
+            .select_related("category")
+            .prefetch_related("images", "variants")
+        )
+
+        picked, seen = [], {current.id}
+
+        def take(candidates):
+            for p in candidates:
+                if len(picked) >= limit:
+                    return
+                if p.id not in seen:
+                    seen.add(p.id)
+                    picked.append(p)
+
+        if current.category_id:
+            ids = _category_and_descendant_ids(current.category)
+            take(base.filter(category_id__in=ids).order_by("-id")[:limit * 2])
+
+        tag_ids = list(current.tags.values_list("id", flat=True))
+        if len(picked) < limit and tag_ids:
+            tagged = (
+                base.filter(tags__id__in=tag_ids)
+                .annotate(shared=Count("tags", filter=Q(tags__id__in=tag_ids), distinct=True))
+                .order_by("-shared", "-id")[:limit * 2]
+            )
+            take(tagged)
+
+        if len(picked) < limit:
+            words = {
+                w for w in re.findall(r"[\w]+", current.name.lower())
+                if len(w) >= 4 and w not in self.STOP_WORDS
+            }
+            if words:
+                cond = Q()
+                for w in words:
+                    cond |= Q(name__icontains=w)
+                candidates = list(base.filter(cond).order_by("-id")[:50])
+                candidates.sort(key=lambda p: -sum(w in p.name.lower() for w in words))
+                take(candidates)
+
+        if len(picked) < limit:
+            take(base.order_by("-id")[:limit * 2])
+
+        campaign_rows = _campaign_rows(picked)
+        return Response({
+            "status": True,
+            "data": [_listing_card(p, campaign_rows) for p in picked],
+        })
+
+
+class ProductSearchSuggestAPIView(APIView):
+    permission_classes = [AllowAny]
+
+    MAX_LIMIT = 10
+
+    def get(self, request):
+        q = (request.query_params.get("q") or "").strip()[:60]
+        if not q:
+            return Response({"status": True, "data": []})
+
+        try:
+            limit = int(request.query_params.get("limit", self.MAX_LIMIT))
+        except (TypeError, ValueError):
+            limit = self.MAX_LIMIT
+        limit = max(1, min(limit, self.MAX_LIMIT))
+
+        qs = (
+            Product.objects.filter(
+                status=CATEGORY_PRODUCT_STATUS.ACTIVE,
+                is_gift_only=False,
+            )
+            .filter(Q(name__icontains=q) | Q(slug__icontains=q))
+            .annotate(
+                _rank=Case(
+                    When(name__istartswith=q, then=0),
+                    When(name__icontains=" " + q, then=1),
+                    default=2,
+                )
+            )
+            .order_by("_rank", "name")[:limit]
+        )
+
+        return Response({
+            "status": True,
             "data": [
                 {
-                "id": p.id,
-                "slug": p.slug,
-                "name": p.name,
-                **_listing_price_fields(p),
-                "image": p.primary_image,
-                "has_variants": p.has_variants,
-                "category": {
-                    "id": p.category.id if p.category else None,
-                    "name": p.category.name if p.category else ""
-                },
-                "last_update_at": p.updated_at.strftime("%Y-%m-%d %H:%M:%S"),
-                **({"campaign_listing": campaign_rows[p.id]} if p.id in campaign_rows else {}),
-            }
-                for p in page
-            ]
+                    "id": p.id,
+                    "slug": p.slug,
+                    "name": p.name,
+                    "image": p.primary_image,
+                }
+                for p in qs
+            ],
         })
+
 
 class ProductDetailAPIView(APIView):
     permission_classes = [AllowAny]
