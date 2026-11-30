@@ -561,6 +561,52 @@ class ProductListAPIView(APIView):
             ]
         })
 
+class ProductSearchSuggestAPIView(APIView):
+    permission_classes = [AllowAny]
+
+    MAX_LIMIT = 10
+
+    def get(self, request):
+        q = (request.query_params.get("q") or "").strip()[:60]
+        if not q:
+            return Response({"status": True, "data": []})
+
+        try:
+            limit = int(request.query_params.get("limit", self.MAX_LIMIT))
+        except (TypeError, ValueError):
+            limit = self.MAX_LIMIT
+        limit = max(1, min(limit, self.MAX_LIMIT))
+
+        qs = (
+            Product.objects.filter(
+                status=CATEGORY_PRODUCT_STATUS.ACTIVE,
+                is_gift_only=False,
+            )
+            .filter(Q(name__icontains=q) | Q(slug__icontains=q))
+            .annotate(
+                _rank=Case(
+                    When(name__istartswith=q, then=0),
+                    When(name__icontains=" " + q, then=1),
+                    default=2,
+                )
+            )
+            .order_by("_rank", "name")[:limit]
+        )
+
+        return Response({
+            "status": True,
+            "data": [
+                {
+                    "id": p.id,
+                    "slug": p.slug,
+                    "name": p.name,
+                    "image": p.primary_image,
+                }
+                for p in qs
+            ],
+        })
+
+
 class ProductDetailAPIView(APIView):
     permission_classes = [AllowAny]
 

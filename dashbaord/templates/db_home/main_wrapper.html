@@ -87,6 +87,180 @@
         </div>
     </div>
 
+    {% if can_generate_pdf %}
+    <div class="modal fade" id="customPdfModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <form class="modal-content" id="customPdfForm" method="get" action="{% url 'sales_report_print' %}" >
+                <div class="modal-header">
+                    <h5 class="modal-title">Custom Sales Report</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label small mb-1">Format</label>
+                    <select class="form-select mb-2" name="format" id="pdfFormat">
+                        <option value="pdf">PDF</option>
+                        <option value="xlsx">Excel (.xlsx)</option>
+                        <option value="docx">Word (.docx)</option>
+                        <option value="csv">CSV</option>
+                    </select>
+
+                    <label class="form-label small mb-1">Period</label>
+                    <select class="form-select mb-2" name="period" id="pdfPeriod">
+                        <option value="today">Today</option>
+                        <option value="yesterday">Yesterday</option>
+                        <option value="day">Single day</option>
+                        <option value="range">Date range</option>
+                        <option value="month">This month</option>
+                        <option value="last_month">Last month</option>
+                        <option value="month_pick">Pick a month</option>
+                        <option value="month_range">Month range</option>
+                        <option value="year">Year</option>
+                        <option value="all">All time</option>
+                    </select>
+                    <div class="row g-2 mb-3">
+                        <div class="col pdf-when" data-for="day"><input type="date" class="form-control" name="date"></div>
+                        <div class="col pdf-when" data-for="range"><input type="date" class="form-control" name="start_date" title="From"></div>
+                        <div class="col pdf-when" data-for="range"><input type="date" class="form-control" name="end_date" title="To"></div>
+                        <div class="col pdf-when" data-for="month_pick"><input type="month" class="form-control" name="month"></div>
+                        <div class="col pdf-when" data-for="month_range"><input type="month" class="form-control" name="from_month" title="From month"></div>
+                        <div class="col pdf-when" data-for="month_range"><input type="month" class="form-control" name="to_month" title="To month"></div>
+                        <div class="col pdf-when" data-for="year"><input type="number" class="form-control" name="year" min="2000" max="2100" value="{% now 'Y' %}"></div>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-pdf-preset="marketing">Marketing</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-pdf-preset="accounts">Accounts</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-pdf-preset="orders">Orders</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-pdf-preset="full">Full</button>
+                    </div>
+                    <div class="row g-1">
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="sections" value="sales" checked> Sales summary</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="sections" value="lost" checked> Cancelled / Returned</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="sections" value="profit" checked> Cost &amp; Profit</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="sections" value="expense" checked> Expense</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="sections" value="delivered" checked> Delivered</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="sections" value="status" checked> Status wise</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="sections" value="product" checked> Product wise</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="sections" value="product_cost" checked> Product cost &amp; profit</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="sections" value="day" checked> Day wise</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="sections" value="orders"> Orders count &amp; amount</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="sections" value="order_products"> Ordered products</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="sections" value="order_list"> Order list (customer)</label></div>
+                    </div>
+
+                    <hr>
+                    <label class="form-label small mb-1">Order statuses (for the three order sections)</label>
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-pdf-status="active">No cancelled</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-pdf-status="all">All</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-pdf-status="confirmed">Confirmed only</button>
+                    </div>
+                    <div class="row g-1">
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="new" checked> New</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="follow_up" checked> Follow Up</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="confirmed" checked> Confirmed</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="hold" checked> Hold</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="token_print" checked> Token Print</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="ready_to_ship" checked> Ready To Ship</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="parcel_requested" checked> Parcel Requested</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="shipped" checked> Shipped</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="delivered" checked> Delivered</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="cancelled"> Cancelled</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="return_processing" checked> Return Processing</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="returned" checked> Returned</label></div>
+                        <div class="col-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="statuses" value="refunded" checked> Refunded</label></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary" data-bs-dismiss="modal">Generate</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <style>.pdf-when{display:none}.pdf-when.show{display:block}</style>
+    <script>
+        (function () {
+            if (window.__customPdfInit) return;
+            window.__customPdfInit = true;
+            var PRESETS = {
+                marketing: ["sales", "lost", "status", "product", "day"],
+                accounts: ["profit", "expense", "delivered", "product", "product_cost", "day"],
+                orders: ["orders", "order_products", "order_list"],
+                full: null
+            };
+            var KEY = "customPdfReport";
+
+            function form() { return document.getElementById("customPdfForm"); }
+
+            function togglePeriod() {
+                var f = form();
+                if (!f) return;
+                var v = f.elements.period.value;
+                f.querySelectorAll(".pdf-when").forEach(function (el) {
+                    el.classList.toggle("show", el.dataset.for === v);
+                });
+            }
+
+            document.addEventListener("change", function (e) {
+                if (e.target.id === "pdfPeriod") togglePeriod();
+            });
+
+            document.addEventListener("click", function (e) {
+                var st = e.target.closest("[data-pdf-status]");
+                if (st) {
+                    form().querySelectorAll('input[name="statuses"]').forEach(function (cb) {
+                        cb.checked = st.dataset.pdfStatus === "all" ||
+                            (st.dataset.pdfStatus === "active" ? cb.value !== "cancelled" : cb.value === "confirmed");
+                    });
+                    return;
+                }
+                var btn = e.target.closest("[data-pdf-preset]");
+                if (!btn) return;
+                var list = PRESETS[btn.dataset.pdfPreset];
+                form().querySelectorAll('input[name="sections"]').forEach(function (cb) {
+                    cb.checked = list ? list.indexOf(cb.value) !== -1 : cb.value.indexOf("order") !== 0;
+                });
+            });
+
+            document.addEventListener("show.bs.modal", function (e) {
+                if (e.target.id !== "customPdfModal") return;
+                try {
+                    var saved = JSON.parse(localStorage.getItem(KEY) || "null");
+                    if (saved) {
+                        form().elements.period.value = saved.period;
+                        form().elements.format.value = saved.format || "pdf";
+                        form().querySelectorAll('input[name="sections"]').forEach(function (cb) {
+                            cb.checked = saved.sections.indexOf(cb.value) !== -1;
+                        });
+                        if (saved.statuses) {
+                            form().querySelectorAll('input[name="statuses"]').forEach(function (cb) {
+                                cb.checked = saved.statuses.indexOf(cb.value) !== -1;
+                            });
+                        }
+                    }
+                } catch (err) {}
+                var opener = e.relatedTarget;
+                if (opener && opener.dataset.pdfPeriod) form().elements.period.value = opener.dataset.pdfPeriod;
+                togglePeriod();
+            });
+
+            document.addEventListener("submit", function (e) {
+                if (e.target.id !== "customPdfForm") return;
+                var f = e.target;
+                f.target = f.elements.format.value === "pdf" ? "_blank" : "_self";
+                try {
+                    localStorage.setItem(KEY, JSON.stringify({
+                        period: f.elements.period.value,
+                        format: f.elements.format.value,
+                        sections: Array.prototype.map.call(f.querySelectorAll('input[name="sections"]:checked'), function (c) { return c.value; }),
+                        statuses: Array.prototype.map.call(f.querySelectorAll('input[name="statuses"]:checked'), function (c) { return c.value; })
+                    }));
+                } catch (err) {}
+            });
+        })();
+    </script>
+    {% endif %}
+
     <div class="modal fade" id="todayOrderModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
             <div class="modal-content">
@@ -289,11 +463,12 @@
         <div class="dr-head">
             <h5 class="dr-title">Today Report</h5>
             {% if can_generate_pdf %}
-            <a class="dr-pdf" href="{% url 'sales_report_print' %}?scope=today" target="_blank" rel="noopener">Generate today Sales report PDF</a>
+            <a class="dr-pdf" href="#" data-bs-toggle="modal" data-bs-target="#customPdfModal" data-pdf-period="today">Generate Today Sales Report</a>
             {% endif %}
         </div>
         <div class="dr-grid">
-            {% include 'db_home/partial/report_card.html' with label="New order" value=today_report.new.amount unit="Taka" orders=today_report.new.orders url=order_list_url|add:"?status=new&created_today=1" %}
+            {% include 'db_home/partial/report_card.html' with label="Today Orders" value=today_report.orders.amount unit="Taka" orders=today_report.orders.orders url=order_list_url|add:"?status=all&created_today=1&hide_cancelled=1" %}
+            {% include 'db_home/partial/report_card.html' with label="Today Received" value=today_report.received.amount unit="Taka" orders=today_report.received.orders url=order_list_url|add:"?status=all&created_today=1" %}
             {% include 'db_home/partial/report_card.html' with label="Today Sales" value=today_report.sales.amount unit="Taka" orders=today_report.sales.orders modal_url=today_products_url modal_target="#todayOrderModal" modal_body="#todayOrderModalBody" sales_only=1 %}
             {% include 'db_home/partial/report_card.html' with label="Today Confirmed" value=today_report.confirmed.amount unit="Taka" orders=today_report.confirmed.orders modal_url=today_products_url|add:"?type=confirm" modal_target="#todayOrderModal" modal_body="#todayOrderModalBody" %}
             {% include 'db_home/partial/report_card.html' with label="Today Cancel" value=today_report.cancel.amount unit="Taka" orders=today_report.cancel.orders modal_url=today_products_url|add:"?type=cancel" modal_target="#todayOrderModal" modal_body="#todayOrderModalBody" %}
@@ -308,7 +483,7 @@
         <div class="dr-head">
             <h5 class="dr-title">Total Report</h5>
             {% if can_generate_pdf %}
-            <a class="dr-pdf" href="{% url 'sales_report_print' %}?scope=total" target="_blank" rel="noopener">Generate Sales report PDF</a>
+            <a class="dr-pdf" href="#" data-bs-toggle="modal" data-bs-target="#customPdfModal">Generate Sales Report</a>
             {% endif %}
         </div>
         <div class="dr-grid">

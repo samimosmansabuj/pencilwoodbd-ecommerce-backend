@@ -9,6 +9,7 @@ from .api_views import (
     CategoryListAPIView, 
     ProductListAPIView, 
     ProductDetailAPIView, 
+    ProductSearchSuggestAPIView,
     AddToCartAPIView,
     CartListAPIView,
     UpdateCartAPIView,
@@ -58,6 +59,7 @@ urlpatterns = [
 
     # ================= PRODUCTS =================
     path('api/ecom/products/', ProductListAPIView.as_view(), name='product_list'),
+    path('api/ecom/search-suggest/', ProductSearchSuggestAPIView.as_view(), name='product_search_suggest'),
     path('api/ecom/products/<slug:slug>/', ProductDetailAPIView.as_view(), name='product_detail'),
 
     path("cart/add/", AddToCartAPIView.as_view()),

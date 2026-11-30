@@ -524,7 +524,7 @@ def dashboard_snapshot():
 
     options = list(DeliveryOption.objects.filter(is_active=True).order_by("id"))
 
-    t_keys = ("new", "sales", "confirmed", "cancel", "followup", "urgent", "products")
+    t_keys = ("new", "orders", "received", "sales", "confirmed", "cancel", "followup", "urgent", "products")
     a_keys = ("sales", "confirmed", "cancel", "followup", "urgent", "pending_products")
     today_r = {k: _box() for k in t_keys}
     total_r = {k: _box() for k in a_keys}
@@ -553,6 +553,9 @@ def dashboard_snapshot():
 
         # ---- Today
         if is_today:
+            _add(today_r["received"], fig)
+            if st != STATUS.CANCELLED:
+                _add(today_r["orders"], fig)
             if st == STATUS.NEW:
                 _add(today_r["new"], fig)
             if is_sale:

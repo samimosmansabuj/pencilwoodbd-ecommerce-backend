@@ -26,6 +26,10 @@ from pencilwoodbd.choices import (
 )
 from product.models import Product
 from tracking.models import VisitorProfile
+
+from .report_export import (
+    FORMATS, blocks_as_text, build_blocks, export_response, order_blocks, parse_period, parse_sections, parse_statuses,
+)
 # Reuse the stock-alert threshold defined alongside the product stock views
 from product.views import STOCK_ALERT_THRESHOLD
 
@@ -368,19 +372,22 @@ class SalesReportPrintView(SalesReportView):
         if not self.is_allowed(request.user):
             return HttpResponseForbidden("Reports are only available for admin.")
 
-        today = timezone.localdate()
-        scope = "today" if request.GET.get("scope") == "today" else "total"
-        if scope == "today":
-            start = end = today
-        else:
-            first = Order.objects.order_by("created_at").values_list("created_at", flat=True).first()
-            start = timezone.localtime(first).date() if first else today
-            end = today
+        start, end, period = parse_period(request.GET)
+        sec = parse_sections(request.GET)
+        report = build_report(start, end)
+        statuses = parse_statuses(request.GET)
+        extra = order_blocks(start, end, statuses, sec)
+
+        fmt = request.GET.get("format")
+        if fmt in FORMATS and fmt != "pdf":
+            return export_response(fmt, build_blocks(report, sec) + extra, start, end, report["days"])
 
         return render(request, "db_report/sales_report_print.html", {
-            "report": build_report(start, end),
-            "scope": scope,
-            "scope_label": "Today Sales Report" if scope == "today" else "Total Sales Report",
+            "report": report,
+            "sec": sec,
+            "order_blocks": blocks_as_text(extra),
+            "status_note": ", ".join(label for value, label in STATUS.choices if value in statuses),
+            "scope_label": "Today Sales Report" if period == "today" else "Total Sales Report" if period in ("all", "total") else "Sales Report",
             "generated_at": timezone.localtime(),
             "generated_by": request.user,
         })

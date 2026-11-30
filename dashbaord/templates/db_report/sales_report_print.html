@@ -49,32 +49,42 @@
       &middot; Generated {{ generated_at|date:"d M Y, h:i A" }} by {{ generated_by.get_full_name|default:generated_by.get_username }}
     </div>
 
+    {% if sec.sales or sec.lost or sec.profit or sec.expense or sec.delivered %}
     <h2>Summary</h2>
     <div class="grid">
+      {% if sec.sales %}
       <div class="box"><small>All orders placed</small><b>{{ report.total_orders }}</b></div>
       <div class="box"><small>Valid orders</small><b>{{ report.sales_orders }}</b></div>
-      <div class="box"><small>Cancelled / returned</small><b>{{ report.lost_orders }}</b></div>
       <div class="box"><small>Pieces sold</small><b>{{ report.total_qty }}</b></div>
-
       <div class="box"><small>Products total</small><b>{{ report.items_total|floatformat:2 }}</b></div>
       <div class="box"><small>Shipping total</small><b>{{ report.shipping_total|floatformat:2 }}</b></div>
       <div class="box"><small>Discount (coupon + extra)</small><b>{{ report.discount_total|floatformat:2 }}</b></div>
       <div class="box good"><small>Total sales</small><b>{{ report.total_sales|floatformat:2 }}</b></div>
-
       <div class="box"><small>Advance received</small><b>{{ report.advance_total|floatformat:2 }}</b></div>
       <div class="box"><small>Due to collect</small><b>{{ report.due_to_collect|floatformat:2 }}</b></div>
+      {% endif %}
+      {% if sec.lost %}
+      <div class="box"><small>Cancelled / returned</small><b>{{ report.lost_orders }}</b></div>
+      {% endif %}
+      {% if sec.profit %}
       <div class="box"><small>Product cost</small><b>{{ report.product_cost|floatformat:2 }}</b></div>
       <div class="box"><small>Gross profit</small><b>{{ report.gross_profit|floatformat:2 }}</b></div>
-
-      <div class="box"><small>Total expense</small><b>{{ report.expense_total|floatformat:2 }}</b></div>
       <div class="box {% if report.profit < 0 %}bad{% else %}good{% endif %}"><small>Estimated profit</small><b>{{ report.profit|floatformat:2 }}</b></div>
-      <div class="box"><small>Delivered ({{ report.delivered_count }} orders)</small><b>{{ report.delivered_total|floatformat:2 }}</b></div>
       <div class="box {% if report.realized_profit < 0 %}bad{% else %}good{% endif %}"><small>Realized profit</small><b>{{ report.realized_profit|floatformat:2 }}</b></div>
+      {% endif %}
+      {% if sec.expense %}
+      <div class="box"><small>Total expense</small><b>{{ report.expense_total|floatformat:2 }}</b></div>
+      {% endif %}
+      {% if sec.delivered %}
+      <div class="box"><small>Delivered ({{ report.delivered_count }} orders)</small><b>{{ report.delivered_total|floatformat:2 }}</b></div>
+      {% endif %}
     </div>
-    {% if report.missing_cost_items %}
+    {% if sec.profit and report.missing_cost_items %}
     <div class="note">{{ report.missing_cost_items }} item(s) have no cost price, so profit may be higher than shown.</div>
     {% endif %}
+    {% endif %}
 
+    {% if sec.status %}
     <h2>Status wise (all orders placed)</h2>
     <table>
       <thead><tr><th>Status</th><th class="n">Orders</th><th class="n">Amount</th></tr></thead>
@@ -85,22 +95,27 @@
       </tbody>
     </table>
 
+    {% endif %}
+
+    {% if sec.product %}
     <h2>Product wise</h2>
     <table>
-      <thead><tr><th>Product</th><th>Variant</th><th class="n">Pcs</th><th class="n">Sales</th><th class="n">Cost</th><th class="n">Profit</th></tr></thead>
+      <thead><tr><th>Product</th><th>Variant</th><th class="n">Pcs</th><th class="n">Sales</th>{% if sec.product_cost %}<th class="n">Cost</th><th class="n">Profit</th>{% endif %}</tr></thead>
       <tbody>
         {% for p in report.product_rows %}
         <tr>
           <td>{{ p.product }}</td><td>{{ p.variant|default:"-" }}</td>
           <td class="n">{{ p.qty }}</td><td class="n">{{ p.amount|floatformat:2 }}</td>
-          <td class="n">{{ p.cogs|floatformat:2 }}{% if p.missing_cost %}*{% endif %}</td>
-          <td class="n">{{ p.profit|floatformat:2 }}</td>
+          {% if sec.product_cost %}<td class="n">{{ p.cogs|floatformat:2 }}{% if p.missing_cost %}*{% endif %}</td>
+          <td class="n">{{ p.profit|floatformat:2 }}</td>{% endif %}
         </tr>
-        {% empty %}<tr><td colspan="6">No products sold in this period.</td></tr>{% endfor %}
+        {% empty %}<tr><td colspan="{% if sec.product_cost %}6{% else %}4{% endif %}">No products sold in this period.</td></tr>{% endfor %}
       </tbody>
     </table>
 
-    {% if report.expense_rows %}
+    {% endif %}
+
+    {% if sec.expense and report.expense_rows %}
     <h2>Expense by category</h2>
     <table>
       <thead><tr><th>Category</th><th class="n">Entries</th><th class="n">Amount</th></tr></thead>
@@ -112,17 +127,32 @@
     </table>
     {% endif %}
 
-    {% if scope == "total" and report.day_rows %}
+    {% if order_blocks %}
+    <div class="note">Order statuses included: {{ status_note }}</div>
+    {% for b in order_blocks %}
+    <h2>{{ b.title }}</h2>
+    <table>
+      <thead><tr>{% for h in b.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in b.rows %}<tr>{% for c in row %}<td>{{ c }}</td>{% endfor %}</tr>{% empty %}<tr><td colspan="{{ b.headers|length }}">No orders found.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% endfor %}
+    {% endif %}
+
+    {% if sec.day and report.start != report.end and report.day_rows %}
     <h2>Day wise</h2>
     <table>
-      <thead><tr><th>Date</th><th class="n">Orders</th><th class="n">Sales</th><th class="n">Advance</th><th class="n">Cost</th><th class="n">Expense</th><th class="n">Profit</th></tr></thead>
+      <thead><tr><th>Date</th><th class="n">Orders</th><th class="n">Sales</th>{% if sec.sales %}<th class="n">Advance</th>{% endif %}{% if sec.profit %}<th class="n">Cost</th>{% endif %}{% if sec.expense %}<th class="n">Expense</th>{% endif %}{% if sec.profit %}<th class="n">Profit</th>{% endif %}</tr></thead>
       <tbody>
         {% for d in report.day_rows %}
         <tr>
           <td>{{ d.date|date:"d M Y" }}</td><td class="n">{{ d.orders }}</td>
-          <td class="n">{{ d.sales|floatformat:2 }}</td><td class="n">{{ d.advance|floatformat:2 }}</td>
-          <td class="n">{{ d.cogs|floatformat:2 }}</td><td class="n">{{ d.expense|floatformat:2 }}</td>
-          <td class="n">{{ d.profit|floatformat:2 }}</td>
+          <td class="n">{{ d.sales|floatformat:2 }}</td>
+          {% if sec.sales %}<td class="n">{{ d.advance|floatformat:2 }}</td>{% endif %}
+          {% if sec.profit %}<td class="n">{{ d.cogs|floatformat:2 }}</td>{% endif %}
+          {% if sec.expense %}<td class="n">{{ d.expense|floatformat:2 }}</td>{% endif %}
+          {% if sec.profit %}<td class="n">{{ d.profit|floatformat:2 }}</td>{% endif %}
         </tr>
         {% endfor %}
       </tbody>
