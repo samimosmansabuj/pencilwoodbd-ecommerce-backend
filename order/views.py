@@ -2238,14 +2238,9 @@ class OrderDeliveryOptionSubmitView(LoginRequiredMixin, View):
         try:
             if courier.name == "SteadFast":
                 steadfast = SteadFastParcelAPI(courier.id)
-                response = steadfast.delivery_status_checking(
-                    shipment.tracking_number
-                )
+                response = steadfast.delivery_status_checking(shipment.tracking_number)
 
-                is_success = (
-                    response.get("status") == 200
-                    and bool(response.get("delivery_status"))
-                )
+                is_success = (response.get("status") == 200 and bool(response.get("delivery_status")))
 
                 tracking_info = {
                     "tracking_number": shipment.tracking_number,
@@ -2259,21 +2254,15 @@ class OrderDeliveryOptionSubmitView(LoginRequiredMixin, View):
                 }
             elif courier.name == "Pathao":
                 pathao = PathaoParcelAPI(courier.id)
-                response = pathao.get_tracking_info(
-                    shipment.tracking_number
-                )
+                response = pathao.get_tracking_info(shipment.tracking_number)
                 data = response.get("data") or {}
 
-                is_success = (
-                    response.get("type") == "success"
-                    and response.get("code") == 200
-                    and bool(data)
-                )
+                is_success = (response.get("type") == "success" and response.get("code") == 200 and bool(data))
 
                 tracking_info = {
                     "tracking_number": data.get("consignment_id") or shipment.tracking_number,
-                    "status": data.get("order_status"),
-                    "status_slug": data.get("order_status_slug"),
+                    "status": data.get("order_status").lower() if data.get("order_status") else None,
+                    "status_slug": data.get("order_status_slug").lower() if data.get("order_status_slug") else None,
                     "payment_status": data.get("payment_status"),
                     "updated_at": data.get("updated_at"),
                     "merchant_order_id": merchant_order_id
@@ -2286,7 +2275,7 @@ class OrderDeliveryOptionSubmitView(LoginRequiredMixin, View):
                     "tracking_info": None,
                     "raw_response": None,
                 }, status=400)
-            self.scan_order_status_update(shipment.order, tracking_info.get("status"))
+            self.scan_order_status_update(shipment.order, tracking_info.get("status_slug"))
             return JsonResponse({
                 "success": is_success,
                 "courier": courier.name,
@@ -2308,11 +2297,15 @@ class OrderDeliveryOptionSubmitView(LoginRequiredMixin, View):
             }, status=500)
     
     def scan_order_status_update(self, order, new_status):
-        print("Order: ", order.order_id, "Current Status: ", order.status, "New Status: ", new_status)
+        # print("Order: ", order.order_id, "Current Status: ", order.status, "New Status: ", new_status)
+        
         if new_status in [STATUS.DELIVERED]:
             if order.status != STATUS.DELIVERED:
                 order.status = new_status
-        elif new_status in ["pending"]:
+        elif new_status in ["paid_return", "return"]:
+            if order.status not in [STATUS.RETURN_PROCESSING, STATUS.RETURNED]:
+                order.status = STATUS.RETURN_PROCESSING
+        elif new_status in ["pending", "in_transit", "received_at_last_mile_hub", "on_hold", "out_for_delivery"]:
             if order.status != STATUS.SHIPPED:
                 order.status = STATUS.SHIPPED
         
