@@ -1,0 +1,251 @@
+<div class="main-content">
+  <h4 class="mb-3">Quotation Settings</h4>
+  <div class="row g-3">
+  <div class="col-xl-6">
+  <form method="post" enctype="multipart/form-data" id="settings-form">
+    {% csrf_token %}
+    <div class="card"><div class="card-body">
+      <h5>Supplier</h5>
+      <div class="row g-3">
+        <div class="col-md-4"><label class="form-label">Name</label><input class="form-control" name="supplier_name" value="{{ d.supplier_name }}"></div>
+        <div class="col-md-8"><label class="form-label">Tagline</label><input class="form-control" name="tagline" value="{{ d.tagline }}"></div>
+        <div class="col-md-12"><label class="form-label">Address</label><textarea class="form-control" rows="2" name="address">{{ s.address }}</textarea></div>
+        <div class="col-md-4"><label class="form-label">Phone</label><input class="form-control" name="phone" value="{{ d.phone }}"></div>
+        <div class="col-md-4"><label class="form-label">Email</label><input class="form-control" name="email" value="{{ d.email }}"></div>
+      </div>
+    </div></div>
+
+    <div class="card"><div class="card-body">
+      <h5>Appearance</h5>
+      <div class="row g-3">
+        <div class="col-md-4"><label class="form-label">Main color</label><input type="color" class="form-control form-control-color w-100" name="primary_color" value="{{ s.primary_color }}"></div>
+        <div class="col-md-4"><label class="form-label">Label color</label><input type="color" class="form-control form-control-color w-100" name="secondary_color" value="{{ s.secondary_color }}"></div>
+        <div class="col-md-4"><label class="form-label">Highlight color</label><input type="color" class="form-control form-control-color w-100" name="soft_color" value="{{ s.soft_color }}"></div>
+        <div class="col-md-4"><label class="form-label">Text color</label><input type="color" class="form-control form-control-color w-100" name="text_color" value="{{ s.text_color }}"></div>
+        <div class="col-md-4"><label class="form-label">Light text color</label><input type="color" class="form-control form-control-color w-100" name="muted_color" value="{{ s.muted_color }}"></div>
+        <div class="col-md-4"><label class="form-label">Border color</label><input type="color" class="form-control form-control-color w-100" name="line_color" value="{{ s.line_color }}"></div>
+        <div class="col-md-4"><label class="form-label">Box background</label><input type="color" class="form-control form-control-color w-100" name="panel_color" value="{{ s.panel_color }}"></div>
+        <div class="col-md-4"><label class="form-label">Table heading text</label><input type="color" class="form-control form-control-color w-100" name="thead_text_color" value="{{ s.thead_text_color }}"></div>
+        <div class="col-md-8"><label class="form-label">Font</label>
+          <select class="form-select" name="font_family">{% for value, label in font_choices %}<option value="{{ value }}" {% if s.font_family == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+        <div class="col-md-4"><label class="form-label">Font size (pt)</label><input type="number" min="8" max="13" class="form-control" name="font_size" value="{{ s.font_size }}"></div>
+      </div>
+    </div></div>
+
+    <div class="card"><div class="card-body">
+      <h5>Logo</h5>
+      {% if s.display_logo %}
+      <div class="border rounded p-2 mb-2 bg-white d-inline-block"><img src="{{ s.display_logo.url }}" style="max-height:80px"></div>
+      {% endif %}
+      {% if s.logo %}
+      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="clear_logo" id="clear_logo"><label class="form-check-label" for="clear_logo">Remove current</label></div>
+      {% endif %}
+      <input type="file" class="form-control" name="logo" accept="image/png,image/jpeg,image/webp">
+    </div></div>
+
+    <button class="btn btn-primary">Save</button>
+  </form>
+
+  {% for title, kind, assets in groups %}
+  <div class="card"><div class="card-body">
+    <h5>{{ title }}</h5>
+    <div class="row g-3 mb-3">
+      {% for a in assets %}
+      <div class="col-6 col-md-3">
+        <div class="border rounded p-2 bg-white text-center"><img src="{{ a.image.url }}" style="max-height:90px;max-width:100%"></div>
+        <div class="d-flex justify-content-between align-items-center mt-1">
+          <span>{{ a.name }}</span>
+          <form method="post" onsubmit="return confirm('Delete this image?')">{% csrf_token %}<input type="hidden" name="action" value="delete_asset"><input type="hidden" name="asset_id" value="{{ a.pk }}"><button class="btn btn-sm btn-outline-danger">Delete</button></form>
+        </div>
+      </div>
+      {% empty %}
+      <div class="col-12 text-muted">Nothing uploaded yet.</div>
+      {% endfor %}
+    </div>
+    <form method="post" enctype="multipart/form-data" class="row g-2 asset-form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="asset">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <div class="col-md-4"><input class="form-control" name="name" placeholder="Name (e.g. Managing Director)" required></div>
+      <div class="col-md-5"><input type="file" class="form-control" name="image" accept="image/png,image/jpeg,image/webp" required></div>
+      <div class="col-md-3"><button class="btn btn-outline-primary w-100">Upload</button></div>
+      <div class="col-12 crop-box d-none">
+        <canvas class="border bg-light" style="max-width:100%;touch-action:none;cursor:crosshair"></canvas>
+        <div class="d-flex gap-2 align-items-center mt-2 flex-wrap">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-crop="trim">Auto trim</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-crop="reset">Reset</button>
+          <div class="form-check mb-0"><input class="form-check-input" type="checkbox" data-crop="white" id="white-{{ kind }}"><label class="form-check-label" for="white-{{ kind }}">Remove white background</label></div>
+        </div>
+      </div>
+    </form>
+  </div></div>
+  {% endfor %}
+  </div>
+
+  <div class="col-xl-6">
+    <div class="card" style="position:sticky;top:70px"><div class="card-body">
+      <h5>Live Preview</h5>
+      <div id="preview-wrap" style="width:100%;overflow:hidden;position:relative;background:#d8dde6;border-radius:6px">
+        <iframe id="preview-frame" title="Preview" style="width:794px;height:1130px;border:0;transform-origin:top left;display:block"></iframe>
+      </div>
+    </div></div>
+  </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  document.querySelectorAll(".asset-form").forEach(function (form) {
+    const input = form.querySelector('input[type="file"]');
+    const box = form.querySelector(".crop-box");
+    const canvas = box.querySelector("canvas");
+    const ctx = canvas.getContext("2d");
+    const white = form.querySelector('[data-crop="white"]');
+    let img = null, rect = null, drag = null, ready = false;
+
+    function isBlank(d, i) {
+      return d[i + 3] < 10 || (d[i] > 240 && d[i + 1] > 240 && d[i + 2] > 240);
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "rgba(0,0,0,0.45)";
+      ctx.fillRect(0, 0, canvas.width, rect.y);
+      ctx.fillRect(0, rect.y + rect.h, canvas.width, canvas.height - rect.y - rect.h);
+      ctx.fillRect(0, rect.y, rect.x, rect.h);
+      ctx.fillRect(rect.x + rect.w, rect.y, canvas.width - rect.x - rect.w, rect.h);
+      ctx.strokeStyle = "#0d6efd";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    }
+
+    function reset() {
+      rect = { x: 0, y: 0, w: canvas.width, h: canvas.height };
+      draw();
+    }
+
+    function autoTrim() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let x1 = canvas.width, y1 = canvas.height, x2 = 0, y2 = 0;
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < canvas.width; x++) {
+          if (!isBlank(px, (y * canvas.width + x) * 4)) {
+            if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y;
+          }
+        }
+      }
+      if (x2 <= x1 || y2 <= y1) return reset();
+      const pad = 4;
+      x1 = Math.max(0, x1 - pad); y1 = Math.max(0, y1 - pad);
+      x2 = Math.min(canvas.width, x2 + pad); y2 = Math.min(canvas.height, y2 + pad);
+      rect = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+      draw();
+    }
+
+    input.addEventListener("change", function () {
+      ready = false;
+      if (!input.files.length) { box.classList.add("d-none"); return; }
+      const url = URL.createObjectURL(input.files[0]);
+      const image = new Image();
+      image.onload = function () {
+        img = image;
+        const w = Math.min(520, image.naturalWidth);
+        canvas.width = w;
+        canvas.height = Math.round(image.naturalHeight * w / image.naturalWidth);
+        box.classList.remove("d-none");
+        ready = true;
+        reset();
+      };
+      image.src = url;
+    });
+
+    function point(e) {
+      const r = canvas.getBoundingClientRect();
+      return {
+        x: Math.min(Math.max((e.clientX - r.left) * canvas.width / r.width, 0), canvas.width),
+        y: Math.min(Math.max((e.clientY - r.top) * canvas.height / r.height, 0), canvas.height)
+      };
+    }
+    canvas.addEventListener("pointerdown", function (e) { if (!ready) return; drag = point(e); canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener("pointermove", function (e) {
+      if (!drag) return;
+      const p = point(e);
+      rect = { x: Math.min(drag.x, p.x), y: Math.min(drag.y, p.y), w: Math.abs(p.x - drag.x), h: Math.abs(p.y - drag.y) };
+      draw();
+    });
+    canvas.addEventListener("pointerup", function () {
+      drag = null;
+      if (rect.w < 5 || rect.h < 5) reset();
+    });
+
+    box.querySelector('[data-crop="trim"]').addEventListener("click", autoTrim);
+    box.querySelector('[data-crop="reset"]').addEventListener("click", reset);
+
+    form.addEventListener("submit", function (e) {
+      if (!ready) return;
+      e.preventDefault();
+      const k = img.naturalWidth / canvas.width;
+      const sw = Math.max(Math.round(rect.w * k), 1), sh = Math.max(Math.round(rect.h * k), 1);
+      const scale = Math.min(1, 1200 / Math.max(sw, sh));
+      const out = document.createElement("canvas");
+      out.width = Math.round(sw * scale);
+      out.height = Math.round(sh * scale);
+      const octx = out.getContext("2d");
+      octx.drawImage(img, rect.x * k, rect.y * k, sw, sh, 0, 0, out.width, out.height);
+      if (white.checked) {
+        const data = octx.getImageData(0, 0, out.width, out.height);
+        for (let i = 0; i < data.data.length; i += 4) {
+          if (data.data[i] > 235 && data.data[i + 1] > 235 && data.data[i + 2] > 235) data.data[i + 3] = 0;
+        }
+        octx.putImageData(data, 0, 0);
+      }
+      out.toBlob(function (blob) {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([blob], "image.png", { type: "image/png" }));
+        input.files = transfer.files;
+        ready = false;
+        form.submit();
+      }, "image/png");
+    });
+  });
+})();
+</script>
+
+<script>
+(function () {
+  const form = document.getElementById("settings-form");
+  const frame = document.getElementById("preview-frame");
+  const wrap = document.getElementById("preview-wrap");
+  let timer = null;
+
+  function fit() {
+    const scale = wrap.clientWidth / 794;
+    frame.style.transform = "scale(" + scale + ")";
+    wrap.style.height = 1130 * scale + "px";
+  }
+
+  function load() {
+    const body = new FormData(form);
+    body.delete("logo");
+    body.append("_preview_ts", Date.now());
+    fetch("{% url 'quotation_settings_preview' %}", { method: "POST", body: body, headers: { "X-CSRFToken": body.get("csrfmiddlewaretoken") } })
+      .then((r) => r.text())
+      .then(function (html) { frame.srcdoc = html; });
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(load, 350);
+  }
+
+  form.addEventListener("input", schedule);
+  form.addEventListener("change", schedule);
+  window.addEventListener("resize", fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(wrap);
+  fit();
+  load();
+})();
+</script>

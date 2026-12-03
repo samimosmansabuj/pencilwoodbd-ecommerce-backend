@@ -706,9 +706,9 @@ class OrderCreateAPIView(APIView):
                     except (TypeError, ValueError):
                         continue
 
-                for attempt in OrderAttempt.objects.filter(phone=customer.phone):
-                    if attempt.status != "converted" and attempt.is_subset_of(order_product_ids):
-                        attempt.set_status("converted", "Auto: customer placed order #%s" % order.pk)
+                for attempt in OrderAttempt.objects.filter(phone=customer.phone).exclude(status="converted"):
+                    if attempt.is_subset_of(order_product_ids):
+                        attempt.delete()
 
                 OrderActivityLog.log(
                     action="Order placed by customer (self-checkout)",

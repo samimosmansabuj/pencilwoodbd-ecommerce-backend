@@ -1,0 +1,10 @@
+{% extends 'dashboard.html' %}
+
+{% block page_title %}
+<title>Quotations | {{ brand_name }}</title>
+{% endblock page_title %}
+
+
+{% block dashboard_body_content %}
+    {% include './partial/partial_quotation_list.html' %}
+{% endblock dashboard_body_content %}

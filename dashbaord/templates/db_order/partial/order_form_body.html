@@ -5,6 +5,10 @@
     action="{% if is_update %}{% url 'order_update_full' order.pk %}{% else %}{% url 'add_order' %}{% endif %}">
     {% csrf_token %}
     {% if submit_token and not is_update %}<input type="hidden" name="submit_token" value="{{ submit_token }}">{% endif %}
+    {% if prefill %}
+    <input type="hidden" name="quotation_id" value="{{ prefill.quotation_id }}">
+    <input type="hidden" name="sample_id" value="{{ prefill.sample_id }}">
+    {% endif %}
 
     {% if is_modal %}
     <input type="hidden" name="is_modal" value="1">
@@ -189,7 +193,7 @@
                     <div class="row g-2 align-items-end mb-2">
                         <div class="col-md-4">
                             <label class="form-label">Product</label>
-                            <select id="product_select" class="form-select">
+                            <select id="product_select" class="form-select" data-product-search>
                                 <option value="" disabled selected>-- Select Product --</option>
                                 {% for product in products %}
                                 <option value="{{ product.id }}" data-name="{{ product.name }}"
@@ -746,3 +750,17 @@
         renderItems();
     })();
 </script>
+{% if prefill %}
+<script>
+    (function () {
+        const data = {{ prefill_json|safe }};
+        const form = document.getElementById("order-form");
+        ["company", "name", "email", "phone", "second_phone", "shipping_address", "district", "source", "advance_amount"].forEach(function (key) {
+            const el = form.elements[key];
+            if (!el || !data[key]) return;
+            el.value = data[key];
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+    })();
+</script>
+{% endif %}

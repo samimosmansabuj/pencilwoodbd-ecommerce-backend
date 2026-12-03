@@ -43,6 +43,26 @@ class ORDER_REQUEST_STATUS(models.TextChoices):
     CANCELLED = "cancelled", "Cancelled"
     CONVERTED = "converted", "Converted"
 
+# ----- QUOTATION SECTION CHOICES OPTION -----
+class QUOTATION_STATUS(models.TextChoices):
+    SENT = "sent", "Sent / Follow-up"
+    CONVERTED = "converted", "Converted to Order"
+    LOST = "lost", "Lost / Rejected"
+
+class QUOTATION_DISPLAY_STATUS(models.TextChoices):
+    SENT = "sent", "Sent / Follow-up"
+    CONVERTED = "converted", "Converted to Order"
+    LOST = "lost", "Lost / Rejected"
+    EXPIRED = "expired", "Expired"
+
+class QUOTATION_ASSET_KIND(models.TextChoices):
+    SIGNATURE = "signature", "Signature"
+    SEAL = "seal", "Seal"
+
+class QUOTATION_FONT_FAMILY(models.TextChoices):
+    SERIF = "serif", "Serif (Noto Serif)"
+    SANS = "sans", "Sans-serif (Noto Sans)"
+
 class REVIEW_STATUS(models.TextChoices):
     PENDING = "Pending"
     APPROVED = "Approved"
@@ -344,9 +364,9 @@ class DELIVERY_ORDER_WISE_SOURCE(models.TextChoices):
 
 class ORDER_ATTEMPT_STATUS(models.TextChoices):
     PENDING = "pending", "Pending"
-    PROGRESS = "progress", "Progress"
+    PROGRESS = "progress", "In Progress"
     PARTIAL_SUCCESS = "partial_success", "Partial Success"
-    CONVERTED = "converted", "Convert Order"
+    CONVERTED = "converted", "Converted to Order"
     FAILED = "failed", "Failed"
 
 class OTP_PURPOSE(models.TextChoices):

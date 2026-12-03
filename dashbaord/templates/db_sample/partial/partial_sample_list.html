@@ -1,0 +1,43 @@
+{% load quotation_tags %}
+<div class="main-content">
+  <h4 class="mb-3">Samples</h4>
+  <div class="card"><div class="card-body">
+    <form method="get" class="row g-2 mb-3">
+      <div class="col-md-4"><input class="form-control" name="q" value="{{ f_q }}" placeholder="Search customer, phone or request"></div>
+      <div class="col-md-3">
+        <select class="form-select" name="status">
+          {% for value, label in status_choices %}<option value="{{ value }}" {% if f_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3 d-flex align-items-center">
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="due" value="1" id="due" {% if f_due %}checked{% endif %}><label class="form-check-label" for="due">Follow-up due today</label></div>
+      </div>
+      <div class="col-md-2"><button class="btn btn-dark w-100">Filter</button></div>
+    </form>
+
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead><tr><th>Customer</th><th>Phone</th><th>Request</th><th>Quotation</th><th>Sample date</th><th>Next follow-up</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          {% for s in records %}
+          <tr>
+            <td><a href="{% url 'sample_detail' s.pk %}">{{ s.customer_name }}</a></td>
+            <td>{{ s.phone }}</td>
+            <td><a href="{% url 'order_request_detail' s.order_request_id %}">#{{ s.order_request_id }}</a></td>
+            <td>{% for q in s.quotation_list %}<a href="{% url 'quotation_detail' q.pk %}">{{ q.number }}</a>{% if not forloop.last %}, {% endif %}{% empty %}-{% endfor %}</td>
+            <td>{{ s.created_at|date:"d M Y" }}</td>
+            <td>{% if s.next_follow_up %}<span class="{% if s.status == 'sent' and s.next_follow_up <= today %}text-danger fw-bold{% endif %}">{{ s.next_follow_up|date:"d M Y" }}</span>{% else %}-{% endif %}</td>
+            <td><span class="badge {% if s.status == 'converted' %}bg-success{% elif s.status == 'lost' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ s.display_status_label }}</span></td>
+            <td class="text-nowrap">
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'sample_detail' s.pk %}">View</a>
+              {% if s.status != 'converted' %}<a class="btn btn-sm btn-success" href="{% url 'add_order' %}?sample={{ s.pk }}">Convert to Order</a>{% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="8" class="text-center text-muted py-4">No sample customers found.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div></div>
+</div>

@@ -1,0 +1,332 @@
+<div class="main-content">
+  <form method="post" id="qtn-form">
+    {% csrf_token %}
+    {% if order_request %}<input type="hidden" name="order_request" value="{{ order_request.pk }}">{% endif %}
+    {% if quotation %}<input type="hidden" name="quotation_id" value="{{ quotation.pk }}">{% endif %}
+    <input type="hidden" name="items" id="items-input">
+    <input type="hidden" name="signature_x" id="f-signature-x">
+    <input type="hidden" name="signature_y" id="f-signature-y">
+    <input type="hidden" name="seal_x" id="f-seal-x">
+    <input type="hidden" name="seal_y" id="f-seal-y">
+
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <h4 class="mb-0">{% if quotation %}Edit {{ quotation.number }} (v{{ quotation.latest.version }}){% else %}New Quotation{% if order_request %} from Request #{{ order_request.pk }}{% endif %}{% endif %}</h4>
+      {% if quotation %}
+      <div class="d-flex gap-2">
+        <button class="btn btn-primary" type="submit" name="mode" value="overwrite">Update</button>
+        <button class="btn btn-outline-primary" type="submit" name="mode" value="revision">Save as New Version (v{{ quotation.latest.version|add:1 }})</button>
+      </div>
+      {% else %}
+      <button class="btn btn-primary" type="submit">Generate Quotation</button>
+      {% endif %}
+    </div>
+
+    <div class="row g-3">
+      <div class="col-xl-6">
+        <div class="card"><div class="card-body">
+          <div class="row g-3">
+            <div class="col-md-6"><label class="form-label">Customer / Company</label><input class="form-control" name="customer_name" id="f-customer" required></div>
+            <div class="col-md-6"><label class="form-label">Phone</label><input class="form-control" name="phone" id="f-phone"></div>
+            <div class="col-md-6"><label class="form-label">Date</label><input type="date" class="form-control" name="date" id="f-date"></div>
+            <div class="col-md-6"><label class="form-label">Validity (days)</label><input type="number" min="1" class="form-control" name="validity_days" id="f-validity"></div>
+            <div class="col-12"><label class="form-label">Greeting</label><input class="form-control" name="greeting" id="f-greeting"></div>
+            <div class="col-12"><label class="form-label">Intro</label><textarea class="form-control" rows="2" name="intro" id="f-intro"></textarea></div>
+          </div>
+        </div></div>
+
+        <div class="card"><div class="card-body">
+          <h5>Add Item</h5>
+          <div class="row g-2 mb-2">
+            <div class="col-md-6"><label class="form-label">Item / Description</label><input class="form-control" id="d-name"></div>
+            <div class="col-md-6"><label class="form-label">Linked product</label>
+              <select class="form-select" id="d-product" data-product-search data-allow-clear></select></div>
+            <div class="col-12"><label class="form-label">Product Specification</label><textarea class="form-control" rows="2" id="d-spec"></textarea></div>
+          </div>
+          <div class="btn-group btn-group-sm mb-2">
+            <button type="button" class="btn btn-primary" id="d-mode-fixed">Fixed quantity</button>
+            <button type="button" class="btn btn-outline-primary" id="d-mode-slabs">Price slabs</button>
+          </div>
+          <div id="d-pricing"></div>
+          <div class="mt-3 d-flex gap-2">
+            <button type="button" class="btn btn-success" id="d-add">Add to Quotation</button>
+            <button type="button" class="btn btn-outline-secondary d-none" id="d-cancel">Cancel Edit</button>
+          </div>
+        </div></div>
+
+        <div class="card"><div class="card-body">
+          <h5>Quotation Items</h5>
+          <div class="table-responsive">
+            <table class="table align-middle mb-0">
+              <thead><tr><th>Item</th><th>Specification</th><th class="text-end">Qty</th><th class="text-end">Unit Price</th><th class="text-end">Amount</th><th></th></tr></thead>
+              <tbody id="items-body"></tbody>
+              <tfoot><tr><th colspan="4" class="text-end">Total (fixed items + selected slabs)</th><th class="text-end" id="total-view">৳0.00</th><th></th></tr></tfoot>
+            </table>
+          </div>
+        </div></div>
+
+        <div class="card"><div class="card-body">
+          <div class="row g-3">
+            <div class="col-md-3"><label class="form-label">Advance %</label><input type="number" min="0" max="100" step="0.01" class="form-control" name="advance_percent" id="f-advance"></div>
+            <div class="col-md-9"></div>
+            <div class="col-md-5"><label class="form-label">Signature</label>
+              <select class="form-select" name="signature" id="f-signature"><option value="">None</option>{% for a in signatures %}<option value="{{ a.pk }}">{{ a.name }}</option>{% endfor %}</select></div>
+            <div class="col-md-3"><label class="form-label">Size %</label><input type="number" min="30" max="300" class="form-control" name="signature_scale" id="f-signature-scale"></div>
+            <div class="col-md-4 d-flex align-items-end"><button type="button" class="btn btn-outline-secondary w-100" id="reset-signature">Reset position</button></div>
+            <div class="col-md-5"><label class="form-label">Seal</label>
+              <select class="form-select" name="seal" id="f-seal"><option value="">None</option>{% for a in seals %}<option value="{{ a.pk }}">{{ a.name }}</option>{% endfor %}</select></div>
+            <div class="col-md-3"><label class="form-label">Size %</label><input type="number" min="30" max="300" class="form-control" name="seal_scale" id="f-seal-scale"></div>
+            <div class="col-md-4 d-flex align-items-end"><button type="button" class="btn btn-outline-secondary w-100" id="reset-seal">Reset position</button></div>
+            <div class="col-12"><a href="{% url 'quotation_settings' %}" target="_blank">Manage signatures &amp; seals</a></div>
+          </div>
+        </div></div>
+
+        <div class="card"><div class="card-body">
+          <h5>Commercial Terms</h5>
+          <div id="terms-box" class="row g-3"></div>
+          <div class="mt-3"><label class="form-label">Closing line</label><textarea class="form-control" rows="2" name="closing" id="f-closing"></textarea></div>
+        </div></div>
+      </div>
+
+      <div class="col-xl-6">
+        <div class="card" style="position:sticky;top:70px">
+          <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <h5 class="mb-0">Live Preview</h5>
+              <span class="text-muted small">Drag signature or seal to place it</span>
+            </div>
+            <div id="preview-wrap" style="width:100%;overflow:hidden;position:relative;background:#d8dde6;border-radius:6px">
+              <iframe id="preview-frame" title="Preview" style="width:794px;height:2300px;border:0;transform-origin:top left;display:block"></iframe>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </form>
+</div>
+
+<script>
+(function () {
+  const init = {{ initial_json|safe }};
+  const products = {{ products_json|safe }};
+  const IS_EDIT = {% if quotation %}true{% else %}false{% endif %};
+  const PREVIEW_URL = "{% url 'quotation_preview' %}";
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const money = (n) => "৳" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const num = (v) => parseFloat(v) || 0;
+  const int = (v) => parseInt(v) || 0;
+
+  $("f-customer").value = init.customer_name || "";
+  $("f-phone").value = init.phone || "";
+  $("f-date").value = init.date;
+  $("f-validity").value = init.validity_days;
+  $("f-greeting").value = init.greeting || "";
+  $("f-intro").value = init.intro || "";
+  $("f-advance").value = init.advance_percent;
+  $("f-closing").value = init.closing || "";
+  $("f-signature").value = init.signature || "";
+  $("f-seal").value = init.seal || "";
+  $("f-signature-scale").value = init.signature_scale || 100;
+  $("f-seal-scale").value = init.seal_scale || 100;
+  ["signature_x", "signature_y", "seal_x", "seal_y"].forEach(function (k) { $("f-" + k.replace("_", "-")).value = init[k] || 0; });
+
+  let greetingAuto = !IS_EDIT, introAuto = !IS_EDIT;
+  $("f-greeting").addEventListener("input", function () { greetingAuto = false; });
+  $("f-intro").addEventListener("input", function () { introAuto = false; });
+  $("f-customer").addEventListener("input", function () {
+    const name = this.value.trim();
+    if (greetingAuto) $("f-greeting").value = name ? "Dear " + name + " Team," : "Dear Procurement Team,";
+    if (introAuto) $("f-intro").value = "Thank you for the opportunity to submit our quotation. We are pleased to offer the following customized products for " + (name || "your company") + ":";
+  });
+
+  const termsBox = $("terms-box");
+  (init.terms || []).forEach(function (t, i) {
+    const col = document.createElement("div");
+    col.className = "col-md-6";
+    col.innerHTML = '<label class="form-label">' + esc(t.label) + '</label><textarea class="form-control" rows="2" name="term_' + i + '" id="term-' + i + '">' + esc(t.text) + "</textarea>";
+    termsBox.appendChild(col);
+  });
+  const blank = () => ({ name: "", spec: "", mode: "fixed", qty: 1, unit_price: "0", slabs: [], product_id: null, variant_id: null });
+  const items = (init.items || []).map((it) => Object.assign(blank(), it));
+  let draft = blank();
+  let editing = null;
+
+  $("d-product").innerHTML = '<option value="">— none —</option>' + products.map((p) => '<option value="' + p.id + '">' + esc(p.name) + "</option>").join("");
+
+  function renderDraft() {
+    $("d-name").value = draft.name;
+    $("d-spec").value = draft.spec;
+    $("d-product").value = draft.product_id || "";
+    if (window.jQuery) window.jQuery("#d-product").productSearchRefresh();
+    $("d-mode-fixed").className = "btn " + (draft.mode === "fixed" ? "btn-primary" : "btn-outline-primary");
+    $("d-mode-slabs").className = "btn " + (draft.mode === "slabs" ? "btn-primary" : "btn-outline-primary");
+    if (draft.mode === "fixed") {
+      $("d-pricing").innerHTML = '<div class="row g-2"><div class="col-6"><label class="form-label">Qty</label><input type="number" min="1" class="form-control" data-f="qty" value="' + esc(draft.qty) + '"></div>' +
+        '<div class="col-6"><label class="form-label">Unit price (৳)</label><input type="number" min="0" step="0.01" class="form-control" data-f="unit_price" value="' + esc(draft.unit_price) + '"></div></div>';
+    } else {
+      $("d-pricing").innerHTML = draft.slabs.map(function (s, i) {
+        return '<div class="row g-2 mb-1 align-items-end"><div class="col-5"><label class="form-label">Qty</label><input type="number" min="1" class="form-control" data-s="' + i + '" data-f="qty" value="' + esc(s.qty) + '"></div>' +
+          '<div class="col-5"><label class="form-label">Unit price (৳)</label><input type="number" min="0" step="0.01" class="form-control" data-s="' + i + '" data-f="unit_price" value="' + esc(s.unit_price) + '"></div>' +
+          '<div class="col-2"><button type="button" class="btn btn-outline-danger" data-del="' + i + '">×</button></div></div>';
+      }).join("") + '<button type="button" class="btn btn-sm btn-outline-secondary mt-1" id="d-add-slab">+ Add Slab</button>';
+    }
+    $("d-add").textContent = editing === null ? "Add to Quotation" : "Update Item";
+    $("d-cancel").classList.toggle("d-none", editing === null);
+  }
+
+  function resetDraft() {
+    draft = blank();
+    editing = null;
+    renderDraft();
+  }
+
+  $("d-name").addEventListener("input", function () { draft.name = this.value; });
+  $("d-spec").addEventListener("input", function () { draft.spec = this.value; });
+  $("d-product").addEventListener("change", function () {
+    draft.product_id = this.value || null;
+    draft.variant_id = null;
+    if (this.value && !draft.name.trim()) {
+      draft.name = this.options[this.selectedIndex].text;
+      $("d-name").value = draft.name;
+    }
+  });
+  $("d-mode-fixed").addEventListener("click", function () { draft.mode = "fixed"; renderDraft(); });
+  $("d-mode-slabs").addEventListener("click", function () {
+    draft.mode = "slabs";
+    if (!draft.slabs.length) draft.slabs = [{ qty: 500, unit_price: "0" }, { qty: 1000, unit_price: "0" }];
+    renderDraft();
+  });
+  $("d-pricing").addEventListener("input", function (e) {
+    const el = e.target;
+    if (!el.dataset.f) return;
+    (el.dataset.s !== undefined ? draft.slabs[el.dataset.s] : draft)[el.dataset.f] = el.value;
+  });
+  $("d-pricing").addEventListener("click", function (e) {
+    if (e.target.id === "d-add-slab") { draft.slabs.push({ qty: "", unit_price: "0" }); renderDraft(); }
+    if (e.target.dataset.del !== undefined) { draft.slabs.splice(parseInt(e.target.dataset.del), 1); renderDraft(); }
+  });
+
+  $("d-add").addEventListener("click", function () {
+    if (!draft.name.trim()) { $("d-name").focus(); return; }
+    if (draft.mode === "fixed" && int(draft.qty) < 1) return;
+    if (draft.mode === "slabs" && !draft.slabs.some((s) => int(s.qty) > 0)) return;
+    if (editing === null) items.push(draft); else items[editing] = draft;
+    resetDraft();
+    renderTable();
+  });
+  $("d-cancel").addEventListener("click", resetDraft);
+
+  function renderTable() {
+    const sel = init.selections || {};
+    let total = 0;
+    $("items-body").innerHTML = items.map(function (it, idx) {
+      const actions = '<td rowspan="ROWS" class="text-nowrap text-end"><button type="button" class="btn btn-sm btn-outline-secondary" data-edit="' + idx + '">Edit</button> <button type="button" class="btn btn-sm btn-outline-danger" data-remove="' + idx + '">Remove</button></td>';
+      const head = function (rows) {
+        return '<td rowspan="' + rows + '"><strong>' + esc(it.name) + '</strong></td><td rowspan="' + rows + '">' + esc(it.spec).replace(/\n/g, "<br>") + "</td>";
+      };
+      if (it.mode === "fixed") {
+        const amount = num(it.unit_price) * int(it.qty);
+        total += amount;
+        return "<tr>" + head(1) + '<td class="text-end">' + int(it.qty).toLocaleString("en-US") + ' pcs</td><td class="text-end">' + money(num(it.unit_price)) + '</td><td class="text-end">' + money(amount) + "</td>" + actions.replace("ROWS", 1) + "</tr>";
+      }
+      const slabs = it.slabs.filter((s) => int(s.qty) > 0).sort((a, b) => int(a.qty) - int(b.qty));
+      return slabs.map(function (s, i) {
+        const amount = num(s.unit_price) * int(s.qty);
+        return "<tr>" + (i === 0 ? head(slabs.length) : "") + '<td class="text-end">' + int(s.qty).toLocaleString("en-US") + ' pcs</td><td class="text-end">' + money(num(s.unit_price)) + '</td><td class="text-end">' + money(amount) + "</td>" + (i === 0 ? actions.replace("ROWS", slabs.length) : "") + "</tr>";
+      }).join("");
+    }).join("") || '<tr><td colspan="6" class="text-center text-muted py-3">No items added yet.</td></tr>';
+    items.forEach(function (it, idx) {
+      if (it.mode === "slabs") {
+        const ordered = it.slabs.filter((s) => int(s.qty) > 0).sort((a, b) => int(a.qty) - int(b.qty));
+        const chosen = ordered[sel[idx]];
+        if (chosen) total += num(chosen.unit_price) * int(chosen.qty);
+      }
+    });
+    $("total-view").textContent = money(total);
+    schedulePreview();
+  }
+
+  $("items-body").addEventListener("click", function (e) {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    if (btn.dataset.remove !== undefined) {
+      items.splice(parseInt(btn.dataset.remove), 1);
+      if (editing !== null) resetDraft();
+      renderTable();
+    } else if (btn.dataset.edit !== undefined) {
+      editing = parseInt(btn.dataset.edit);
+      draft = JSON.parse(JSON.stringify(items[editing]));
+      renderDraft();
+      $("d-name").scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  });
+
+  const frame = $("preview-frame");
+  const wrap = $("preview-wrap");
+  let timer = null;
+  let pending = false;
+
+  function fitPreview() {
+    const scale = wrap.clientWidth / 794;
+    const height = frame.contentDocument && frame.contentDocument.documentElement ? frame.contentDocument.documentElement.scrollHeight : 2300;
+    frame.style.height = height + "px";
+    frame.style.transform = "scale(" + scale + ")";
+    wrap.style.height = height * scale + "px";
+  }
+  frame.addEventListener("load", fitPreview);
+  window.addEventListener("resize", fitPreview);
+  if (window.ResizeObserver) new ResizeObserver(fitPreview).observe(wrap);
+
+  function syncItems() { $("items-input").value = JSON.stringify(items); }
+
+  function loadPreview() {
+    syncItems();
+    const body = new FormData($("qtn-form"));
+    body.append("_preview_ts", Date.now());
+    fetch(PREVIEW_URL, { method: "POST", body: body, headers: { "X-CSRFToken": body.get("csrfmiddlewaretoken") } })
+      .then((r) => r.text())
+      .then(function (html) { frame.srcdoc = html; });
+  }
+
+  function schedulePreview() {
+    clearTimeout(timer);
+    timer = setTimeout(loadPreview, 450);
+  }
+
+  $("qtn-form").addEventListener("input", function (e) {
+    if (e.target.closest("#d-name, #d-spec, #d-pricing, #d-product")) return;
+    schedulePreview();
+  });
+  $("qtn-form").addEventListener("change", function (e) {
+    if (e.target.closest("#d-name, #d-spec, #d-pricing, #d-product")) return;
+    schedulePreview();
+  });
+
+  window.addEventListener("message", function (e) {
+    if (!e.data || !e.data.quotationDrag) return;
+    const k = e.data.quotationDrag;
+    $("f-" + k + "-x").value = e.data.x;
+    $("f-" + k + "-y").value = e.data.y;
+    schedulePreview();
+  });
+  ["signature", "seal"].forEach(function (k) {
+    $("reset-" + k).addEventListener("click", function () {
+      $("f-" + k + "-x").value = 0;
+      $("f-" + k + "-y").value = 0;
+      schedulePreview();
+    });
+  });
+
+  $("qtn-form").addEventListener("submit", function (e) {
+    if (!items.length) {
+      e.preventDefault();
+      $("d-name").focus();
+      return;
+    }
+    syncItems();
+  });
+
+  renderDraft();
+  renderTable();
+})();
+</script>

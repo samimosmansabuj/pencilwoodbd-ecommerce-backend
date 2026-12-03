@@ -1,0 +1,10 @@
+{% extends 'dashboard.html' %}
+
+{% block page_title %}
+<title>{% if quotation %}Edit {{ quotation.number }}{% else %}New Quotation{% endif %} | {{ brand_name }}</title>
+{% endblock page_title %}
+
+
+{% block dashboard_body_content %}
+    {% include './partial/partial_quotation_form.html' %}
+{% endblock dashboard_body_content %}

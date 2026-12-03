@@ -1,0 +1,34 @@
+<div class="modal fade" id="activityLogModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title">Activity Log</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          {% if obj.created_by %}
+          <div class="mb-3">
+            <strong>Created by:</strong> {{ obj.created_by.get_full_name|default:obj.created_by.username }} ({{ obj.created_at|date:"d M Y, h:i A" }})
+            <br>
+            <strong>Last updated by:</strong>
+            {% if obj.updated_by %}{{ obj.updated_by.get_full_name|default:obj.updated_by.username }}{% else %}—{% endif %} ({{ obj.updated_at|date:"d M Y, h:i A" }})
+          </div>
+          <hr>
+          {% endif %}
+          <ul class="list-unstyled mb-0">
+            {% for log in logs %}
+            <li class="mb-2 pb-2 border-bottom">
+              <div>{{ log.action|linebreaksbr }}</div>
+              <div class="small text-muted">
+                {% if log.user %}{{ log.user.get_full_name|default:log.user.username }}{% else %}System{% endif %} — {{ log.created_at|date:"d M Y, h:i A" }}
+              </div>
+            </li>
+            {% empty %}
+            <li class="text-center py-3">No activity recorded yet.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+  

@@ -229,6 +229,22 @@ class AddOrderView(LoginRequiredMixin, View):
             "payment_types": PAYMENT_TYPE.choices,
             "submit_token": str(uuid.uuid4()),
         }
+        quotation_id = request.GET.get("quotation")
+        sample_id = request.GET.get("sample")
+        if quotation_id or sample_id:
+            from quotation.models import Quotation, SampleRecord
+            from quotation.services import build_order_prefill
+            try:
+                if sample_id:
+                    prefill, prefill_items = build_order_prefill(sample=get_object_or_404(SampleRecord, pk=sample_id))
+                else:
+                    prefill, prefill_items = build_order_prefill(quotation=get_object_or_404(Quotation, pk=quotation_id))
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                return redirect(request.META.get("HTTP_REFERER") or "order_list")
+            context["prefill"] = prefill
+            context["prefill_json"] = pyjson.dumps(prefill)
+            context["existing_items_json"] = pyjson.dumps(prefill_items)
         return render(request, self.template_name, context)
 
     def post(self, request):
@@ -445,6 +461,10 @@ class AddOrderView(LoginRequiredMixin, View):
                     order=order,
                     user=request.user,
                 )
+
+                if data.get("quotation_id") or data.get("sample_id"):
+                    from quotation.services import mark_converted
+                    mark_converted(data.get("quotation_id") or None, data.get("sample_id") or None, order, request.user)
 
                 if is_ajax:
                     return JsonResponse({

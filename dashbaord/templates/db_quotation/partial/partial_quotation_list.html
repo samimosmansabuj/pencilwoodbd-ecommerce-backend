@@ -1,0 +1,58 @@
+{% load quotation_tags %}
+<div class="main-content">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h4 class="mb-0">Quotations</h4>
+    <div class="d-flex gap-2">
+      <a class="btn btn-outline-secondary" href="{% url 'quotation_settings' %}">Signature &amp; Seal</a>
+      <a class="btn btn-primary" href="{% url 'quotation_new' %}">New Quotation</a>
+    </div>
+  </div>
+
+  <div class="card"><div class="card-body">
+    <form method="get" class="row g-2 mb-3">
+      <div class="col-md-4"><input class="form-control" name="q" value="{{ f_q }}" placeholder="Search customer, phone or number"></div>
+      <div class="col-md-3">
+        <select class="form-select" name="status">
+          {% for value, label in status_choices %}<option value="{{ value }}" {% if f_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3 d-flex align-items-center">
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="due" value="1" id="due" {% if f_due %}checked{% endif %}><label class="form-check-label" for="due">Follow-up due today</label></div>
+      </div>
+      <div class="col-md-2"><button class="btn btn-dark w-100">Filter</button></div>
+    </form>
+
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead><tr><th>Quotation No.</th><th>Customer</th><th>Phone</th><th class="text-end">Total</th><th>Date</th><th>Expiry</th><th>Next follow-up</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          {% for q in records %}
+          {% with rev=q.latest %}
+          <tr>
+            <td><a href="{% url 'quotation_detail' q.pk %}">{{ q.number }}</a><div class="small text-muted">v{{ rev.version }} · {{ q.revision_count }} revision{{ q.revision_count|pluralize }}</div></td>
+            <td>{{ q.customer_name }}</td>
+            <td>{{ q.phone }}</td>
+            <td class="text-end">{% if rev.total_ready %}{{ rev.total|taka }}{% else %}Slab pending{% endif %}</td>
+            <td>{{ rev.date|date:"d M Y" }}</td>
+            <td>{{ rev.expiry_date|date:"d M Y" }}</td>
+            <td>{% if q.next_follow_up %}<span class="{% if q.status == 'sent' and q.next_follow_up <= today %}text-danger fw-bold{% endif %}">{{ q.next_follow_up|date:"d M Y" }}</span>{% else %}-{% endif %}</td>
+            <td>
+              <span class="badge {% if q.display_status == 'converted' %}bg-success{% elif q.display_status == 'lost' %}bg-danger{% elif q.display_status == 'expired' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">{{ q.display_status_label }}</span>
+            </td>
+            <td class="text-nowrap">
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'quotation_detail' q.pk %}">View</a>
+              <a class="btn btn-sm btn-outline-secondary" href="{% url 'quotation_edit' q.pk %}">Edit</a>
+              <a class="btn btn-sm btn-outline-dark" target="_blank" href="{% url 'quotation_print' q.pk %}">View</a>
+              <a class="btn btn-sm btn-outline-dark" href="{% url 'quotation_pdf' q.pk %}">PDF</a>
+              {% if q.status != 'converted' %}<a class="btn btn-sm btn-success" href="{% url 'add_order' %}?quotation={{ q.pk }}">Convert to Order</a>{% endif %}
+            </td>
+          </tr>
+          {% endwith %}
+          {% empty %}
+          <tr><td colspan="9" class="text-center text-muted py-4">No quotations found.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div></div>
+</div>

@@ -58,7 +58,7 @@
                             <!-- PRODUCT VIDEO -->
                             <div class="mb-3 showcase-field" data-for="product_video" style="display:none;">
                                 <label class="form-label">Select Product Video</label>
-                                <select class="form-select" name="product_video_id">
+                                <select class="form-select" name="product_video_id" data-product-search>
                                     <option value="">-- Select --</option>
                                     {% for pv in product_videos %}
                                     <option value="{{ pv.id }}">{{ pv.product.name }} (Video #{{ pv.id }})</option>

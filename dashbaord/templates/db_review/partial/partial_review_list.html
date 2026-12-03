@@ -15,7 +15,7 @@
 
     <div class="row g-3 mb-3">
         <div class="col-auto">
-            <select class="form-select" id="reviewProductFilter">
+            <select class="form-select" id="reviewProductFilter" data-product-search>
                 <option value="">All Products</option>
                 {% for p in products %}
                 <option value="{{ p.id }}" {% if current_product == p.id|stringformat:"s" %}selected{% endif %}>{{ p.name }}</option>
@@ -133,7 +133,7 @@
                 <div class="modal-body">
                     <div class="mb-3">
                         <label class="form-label">Product <span class="text-danger">*</span></label>
-                        <select class="form-select" name="product_id" required>
+                        <select class="form-select" name="product_id" required data-product-search>
                             <option value="">Select Product</option>
                             {% for p in products %}
                             <option value="{{ p.id }}">{{ p.name }}</option>

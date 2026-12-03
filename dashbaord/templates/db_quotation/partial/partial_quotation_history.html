@@ -1,0 +1,20 @@
+{% load quotation_tags %}
+<table class="table table-sm align-middle mb-0">
+  <thead><tr><th>Version</th><th>Date</th><th class="text-end">Total</th><th>Change</th><th></th></tr></thead>
+  <tbody>
+    {% for h in history %}
+    <tr>
+      <td>v{{ h.revision.version }}</td>
+      <td>{{ h.revision.date|date:"d M Y" }}</td>
+      <td class="text-end">{% if h.revision.total_ready %}{{ h.revision.total|taka }}{% else %}Slab pending{% endif %}</td>
+      <td>
+        {% if h.diff is None %}-{% elif h.diff < 0 %}<span class="text-success">↓ down {{ h.diff|absval|taka }}</span>{% elif h.diff > 0 %}<span class="text-danger">↑ up {{ h.diff|taka }}</span>{% else %}no change{% endif %}
+      </td>
+      <td class="text-nowrap text-end">
+        <a class="btn btn-sm btn-outline-dark" target="_blank" href="{% url 'quotation_rev_print' q.pk h.revision.version %}">View</a>
+        <a class="btn btn-sm btn-outline-dark" href="{% url 'quotation_rev_pdf' q.pk h.revision.version %}">PDF</a>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>

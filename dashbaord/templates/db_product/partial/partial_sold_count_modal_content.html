@@ -51,7 +51,7 @@
 
             <div class="mb-3">
                 <label class="form-label">Select Product</label>
-                <select name="product_id" id="soldCountProductSelect" class="form-select">
+                <select name="product_id" id="soldCountProductSelect" class="form-select" data-product-search>
                     <option value="">-- Select a product --</option>
                     {% for p in products %}
                         <option value="{{ p.id }}">{{ p.name }}</option>

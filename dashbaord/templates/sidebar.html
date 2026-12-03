@@ -302,6 +302,38 @@
         </ul>
       </li>
 
+      <li>
+        <a class="has-arrow" href="javascript:;">
+          <div class="parent-icon">
+            <i class="material-icons-outlined">request_quote</i>
+          </div>
+          <div class="menu-title">Quotations</div>
+        </a>
+        <ul>
+          <li>
+            <a href="{% url 'quotation_list' %}">
+              <i class="material-icons-outlined">arrow_right</i>
+              Quotation List
+            </a>
+          </li>
+          <li>
+            <a href="{% url 'quotation_settings' %}">
+              <i class="material-icons-outlined">arrow_right</i>
+              Signature &amp; Seal
+            </a>
+          </li>
+        </ul>
+      </li>
+
+      <li class="sidebar-item">
+        <a class="sidebar-link" href="{% url 'sample_list' %}">
+          <div class="parent-icon">
+            <i class="material-icons-outlined">science</i>
+          </div>
+          <div class="menu-title">Samples</div>
+        </a>
+      </li>
+
       <li class="sidebar-item">
         <a class="sidebar-link" href="{% url 'landing_page_list' %}">
           <div class="parent-icon">
