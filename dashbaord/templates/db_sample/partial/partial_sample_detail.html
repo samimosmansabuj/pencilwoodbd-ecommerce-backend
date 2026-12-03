@@ -1,0 +1,32 @@
+{% load quotation_tags %}
+<div class="main-content">
+  <div class="card"><div class="card-body">
+    <div class="d-flex justify-content-between flex-wrap gap-2">
+      <div>
+        <h4 class="mb-1">Sample · {% if customer %}{{ customer.company|default:customer.name }}{% else %}Request #{{ sample.order_request_id }}{% endif %}
+          <span class="badge {% if sample.status == 'converted' %}bg-success{% elif sample.status == 'lost' %}bg-danger{% else %}bg-warning text-dark{% endif %}">{{ sample.display_status_label }}</span></h4>
+        {% if customer %}<div>{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %}</div>{% endif %}
+        <div class="small"><a href="{% url 'order_request_detail' sample.order_request_id %}">Order Request #{{ sample.order_request_id }}</a></div>
+        {% if sample.converted_order %}<div class="small"><a href="{% url 'order_detail' sample.converted_order.pk %}">Order #{{ sample.converted_order.order_id }}</a></div>{% endif %}
+      </div>
+      <div class="d-flex gap-2 align-items-start flex-wrap">
+        <a class="btn btn-outline-secondary" href="{% url 'sample_list' %}">All Samples</a>
+        <button type="button" class="btn btn-secondary" data-bs-toggle="modal" data-bs-target="#activityLogModal">Activity Log</button>
+        <a class="btn btn-outline-primary" href="{% url 'quotation_new' %}?order_request={{ sample.order_request_id }}">Generate Quotation</a>
+        {% if sample.status != 'converted' %}<a class="btn btn-success" href="{% url 'add_order' %}?sample={{ sample.pk }}">Convert to Order</a>{% endif %}
+      </div>
+    </div>
+  </div></div>
+
+  {% for q, history in histories %}
+  <div class="card"><div class="card-body">
+    <h5><a href="{% url 'quotation_detail' q.pk %}">{{ q.number }}</a> · quoted {{ history|length }} time{{ history|length|pluralize }}</h5>
+    {% include 'db_quotation/partial/partial_quotation_history.html' with q=q %}
+  </div></div>
+  {% endfor %}
+
+  {% url 'sample_action' sample.pk 'note' as note_url %}
+  {% url 'sample_action' sample.pk 'status' as status_url %}
+  {% include 'db_quotation/partial/partial_follow_up.html' with obj=sample note_url=note_url status_url=status_url %}
+</div>
+{% include 'db_quotation/partial/partial_activity_log.html' with obj=sample %}

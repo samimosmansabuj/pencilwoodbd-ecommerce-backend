@@ -1,0 +1,24 @@
+<div class="card"><div class="card-body">
+  <h5>Follow-up</h5>
+  <form method="post" action="{{ status_url }}" class="d-flex gap-2 mb-3">
+    {% csrf_token %}
+    <select name="status" class="form-select w-auto">
+      {% for value, label in status_choices %}{% if value != 'converted' %}<option value="{{ value }}" {% if obj.status == value %}selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}
+    </select>
+    <button class="btn btn-outline-dark">Update Status</button>
+  </form>
+  <form method="post" action="{{ note_url }}" class="row g-2 mb-3">
+    {% csrf_token %}
+    <div class="col-md-6"><textarea class="form-control" name="note" rows="2" placeholder="Follow-up note"></textarea></div>
+    <div class="col-md-3"><label class="form-label small mb-0">Next follow-up date</label><input type="date" class="form-control" name="next_follow_up" value="{{ obj.next_follow_up|date:'Y-m-d' }}"></div>
+    <div class="col-md-3 d-flex align-items-end"><button class="btn btn-primary w-100">Add Note</button></div>
+  </form>
+  {% for n in notes %}
+  <div class="border-start border-3 border-primary ps-3 mb-2">
+    <div class="small text-muted">{{ n.created_at|date:"d M Y, h:i A" }}{% if n.created_by %} · {{ n.created_by }}{% endif %}{% if n.next_follow_up %} · next follow-up {{ n.next_follow_up|date:"d M Y" }}{% endif %}</div>
+    <div>{{ n.note|linebreaksbr }}</div>
+  </div>
+  {% empty %}
+  <div class="text-muted">No follow-up notes yet.</div>
+  {% endfor %}
+</div></div>

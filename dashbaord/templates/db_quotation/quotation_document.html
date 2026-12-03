@@ -1,0 +1,217 @@
+{% load static quotation_tags %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ quotation.number }} v{{ rev.version }}</title>
+<style>
+{% for fam, base in fonts %}@font-face { font-family: "{{ fam }}"; font-weight: 400; src: url("{{ base }}-Regular.ttf"); }
+@font-face { font-family: "{{ fam }}"; font-weight: 700; src: url("{{ base }}-Bold.ttf"); }
+{% endfor %}
+:root { --navy: {{ settings_obj.primary_color }}; --label: {{ settings_obj.secondary_color }}; --soft: {{ settings_obj.soft_color }}; --line: {{ settings_obj.line_color }}; --grey: {{ settings_obj.muted_color }}; --text: {{ settings_obj.text_color }}; --panel: {{ settings_obj.panel_color }}; --thead: {{ settings_obj.thead_text_color }}; }
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: #d8dde6; }
+body { font-family: {% if settings_obj.font_family == "sans" %}"QtnSans", Arial, sans-serif{% else %}"QtnSerif", Georgia, "Times New Roman", serif{% endif %}; color: var(--text); font-size: {{ settings_obj.font_size }}pt; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.page { width: 210mm; height: 296mm; margin: 0 auto 8mm; background: #fff; padding: 12mm 14.5mm 10mm; position: relative; }
+.page.first { page-break-after: always; break-after: page; }
+.page.flow { height: auto; min-height: 296mm; }
+.header { display: flex; border: 2px solid var(--navy); }
+.header .brand { flex: 1; padding: .5em .7em; border-right: 2px solid var(--navy); display: flex; align-items: center; gap: .7em; }
+.header .brand img { height: 3.4em; max-width: 30mm; object-fit: contain; }
+.header .name { font-size: 2.1em; font-weight: 700; color: var(--navy); line-height: 1.1; }
+.header .tag { color: var(--grey); font-size: 1em; margin-top: .2em; }
+.header .docmeta { flex: 1; padding: .4em .6em; text-align: right; }
+.header .title { font-size: 2.4em; font-weight: 700; color: var(--navy); line-height: 1.1; letter-spacing: .02em; }
+.header .docmeta div { color: var(--grey); }
+.panels { display: flex; margin-top: 5mm; border: 1px solid var(--line); background: var(--panel); }
+.panel { flex: 1; padding: .6em .8em; }
+.panel + .panel { border-left: 1px solid var(--line); }
+.panel .lbl { color: var(--label); font-weight: 700; font-size: .95em; text-transform: uppercase; letter-spacing: .03em; }
+.panel .big { font-size: 1.4em; font-weight: 700; color: var(--text); line-height: 1.25; }
+.greeting { margin: 3mm 0 0; font-weight: 700; }
+.intro { margin: 1mm 0 0; }
+table.items { width: 100%; border-collapse: collapse; margin-top: 3mm; }
+table.items th { background: var(--navy); color: var(--thead); padding: .55em .6em; text-align: left; font-weight: 700; text-transform: uppercase; border: 1px solid var(--navy); line-height: 1.25; }
+table.items th.c, table.items td.c { text-align: center; }
+table.items td { border: 1px solid var(--line); padding: .55em .6em; vertical-align: top; }
+table.items td.num { text-align: right; white-space: nowrap; }
+table.items td.name { font-weight: 700; }
+table.items tr.picked td { background: var(--soft); font-weight: 700; }
+table.totals { width: 62%; margin: 6mm 0 0 auto; border-collapse: collapse; page-break-inside: avoid; break-inside: avoid; }
+table.totals td { border: 1px solid var(--line); padding: .45em .7em; text-align: right; text-transform: uppercase; vertical-align: top; }
+table.totals td.val { width: 32%; text-transform: none; }
+table.totals tr.main td { background: var(--soft); font-weight: 700; color: var(--navy); }
+table.totals tr.note td { text-align: left; text-transform: none; color: var(--grey); }
+.footer { position: absolute; left: 14.5mm; right: 14.5mm; bottom: 10mm; border-top: 1px solid var(--navy); padding-top: 1.6mm; display: flex; justify-content: space-between; gap: 6mm; color: var(--grey); font-size: .95em; }
+.page.flow .footer { position: static; margin-top: 10mm; }
+.footer .mid { text-align: center; }
+.footer .end { text-align: right; }
+h2.terms-title { margin: 0 0 3mm; color: var(--navy); font-size: 1.7em; text-transform: uppercase; line-height: 1.2; }
+table.terms { width: 100%; border-collapse: collapse; }
+table.terms td { border-bottom: 1px solid var(--line); padding: .5em .6em; vertical-align: top; }
+table.terms td.label { width: 36mm; color: var(--label); font-weight: 700; }
+.closing { margin: 3mm 0 0; font-style: italic; }
+.sign-row { display: flex; gap: 14mm; margin-top: 6mm; }
+.sign { flex: 1; padding-left: .6em; }
+.sign .for { font-weight: 700; color: var(--navy); }
+.sign .art { height: 26mm; display: flex; align-items: flex-end; gap: 4mm; }
+.sign .art img { object-fit: contain; }
+.sign .line { border-top: 1px solid var(--text); display: inline-block; min-width: 56mm; margin-top: 1mm; padding-top: 1mm; font-weight: 700; color: var(--navy); }
+.sign .art img[data-drag] { outline: 1px dashed #0d6efd; cursor: move; touch-action: none; }
+.toolbar { position: sticky; top: 0; z-index: 5; background: #17324d; padding: 8px 12px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; font-family: Arial, sans-serif; }
+.toolbar a, .toolbar button { background: #fff; color: #17324d; border: 0; padding: 6px 14px; border-radius: 4px; font-size: 13px; text-decoration: none; cursor: pointer; }
+@media print { html, body { background: #fff; } .page { margin: 0; } .toolbar { display: none; } }
+</style>
+</head>
+<body>
+{% if not pdf and not preview %}
+<div class="toolbar">
+  <button onclick="window.print()">Print / Save as PDF</button>
+  <a href="{% url 'quotation_rev_pdf' quotation.pk rev.version %}">Download PDF</a>
+  <a href="{% url 'quotation_edit' quotation.pk %}">Edit</a>
+  <a href="{% url 'quotation_detail' quotation.pk %}">Quotation Details</a>
+  <a href="{% url 'quotation_list' %}">All Quotations</a>
+</div>
+{% endif %}
+
+{% with footer_phone=settings_obj.display_phone footer_email=settings_obj.display_email %}
+<div class="page first{% if flow %} flow{% endif %}">
+  <div class="header">
+    <div class="brand">
+      {% if logo_uri %}<img src="{{ logo_uri }}" alt="">{% endif %}
+      <div>
+        <div class="name">{{ settings_obj.display_name }}</div>
+        {% if settings_obj.display_tagline %}<div class="tag">{{ settings_obj.display_tagline }}</div>{% endif %}
+      </div>
+    </div>
+    <div class="docmeta">
+      <div class="title">QUOTATION</div>
+      <div>Quotation No.: {{ quotation.number }}{% if rev.version > 1 %} (v{{ rev.version }}){% endif %}</div>
+      <div>Date: {{ rev.date|date:"d F Y" }}</div>
+    </div>
+  </div>
+
+  <div class="panels">
+    <div class="panel">
+      <div class="lbl">Quotation To</div>
+      <div class="big">{{ quotation.customer_name }}</div>
+      {% if quotation.phone %}<div>Phone: {{ quotation.phone }}</div>{% endif %}
+    </div>
+    <div class="panel">
+      <div class="lbl">Supplier</div>
+      <div class="big">{{ settings_obj.display_name }}</div>
+      {% if settings_obj.display_tagline %}<div>{{ settings_obj.display_tagline }}</div>{% endif %}
+      {% if settings_obj.address %}<div>{{ settings_obj.address|linebreaksbr }}</div>{% endif %}
+      {% if settings_obj.display_phone %}<div>Phone: {{ settings_obj.display_phone }}</div>{% endif %}
+      {% if settings_obj.display_email %}<div>Email: {{ settings_obj.display_email }}</div>{% endif %}
+    </div>
+  </div>
+
+  {% if rev.greeting %}<p class="greeting">{{ rev.greeting }}</p>{% endif %}
+  {% if intro_text %}<p class="intro">{{ intro_text|linebreaksbr }}</p>{% endif %}
+
+  <table class="items">
+    <thead>
+      <tr><th>Item / Description</th><th>Product Specification</th><th class="c">Qty</th><th class="c">Unit Price</th><th class="c">Amount</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        {% for line in row.lines %}
+        <tr{% if line.selected %} class="picked"{% endif %}>
+          {% if forloop.first %}
+          <td class="name" rowspan="{{ row.lines|length }}">{{ row.item.name }}</td>
+          <td rowspan="{{ row.lines|length }}">{{ row.item.spec|linebreaksbr }}</td>
+          {% endif %}
+          <td class="c">{{ line.qty|qty }} Pcs</td>
+          <td class="num">{{ line.unit|taka }}</td>
+          <td class="num">{{ line.amount|taka }}</td>
+        </tr>
+        {% endfor %}
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <table class="totals">
+    {% if rev.total_ready %}
+    <tr class="main"><td>Total Quotation Value</td><td class="val">{{ rev.total|taka }}</td></tr>
+    <tr><td>{{ rev.advance_percent|percent }} Advance — Payable upon order confirmation</td><td class="val">{{ rev.advance|taka }}</td></tr>
+    <tr><td>{{ rev.balance_percent|percent }} Balance — Payable upon delivery</td><td class="val">{{ rev.balance|taka }}</td></tr>
+    {% elif options %}
+      {% for opt in options.options %}
+      <tr class="main"><td>Total Quotation Value — {{ opt.qty|qty }} Pcs option</td><td class="val">{{ opt.total|taka }}</td></tr>
+      <tr><td>{{ rev.advance_percent|percent }} Advance — Payable upon order confirmation</td><td class="val">{{ opt.advance|taka }}</td></tr>
+      <tr><td>{{ rev.balance_percent|percent }} Balance — Payable upon delivery</td><td class="val">{{ opt.balance|taka }}</td></tr>
+      {% endfor %}
+    {% else %}
+    {% if fixed_subtotal %}<tr class="main"><td>Subtotal (fixed quantity items)</td><td class="val">{{ fixed_subtotal|taka }}</td></tr>{% endif %}
+    <tr class="note"><td colspan="2">Total will be confirmed once the quantity is selected for each price option.</td></tr>
+    {% endif %}
+  </table>
+
+  <div class="footer">
+    <div>{{ footer_phone }}</div>
+    <div class="mid">{{ footer_email }}</div>
+    <div class="end">{{ settings_obj.address }}</div>
+  </div>
+</div>
+
+<div class="page">
+  <h2 class="terms-title">Commercial Terms &amp; Conditions</h2>
+  <table class="terms">
+    {% for t in terms %}
+    <tr><td class="label">{{ t.label }}</td><td>{{ t.text|linebreaksbr }}</td></tr>
+    {% endfor %}
+  </table>
+  {% if closing_text %}<p class="closing">{{ closing_text|linebreaksbr }}</p>{% endif %}
+
+  <div class="sign-row">
+    <div class="sign">
+      <div class="for">For {{ settings_obj.display_name }}</div>
+      <div class="art">
+        {% if signature_uri %}<img src="{{ signature_uri }}" alt="" {% if preview %}data-drag="signature" data-x="{{ rev.signature_x|stringformat:"f" }}" data-y="{{ rev.signature_y|stringformat:"f" }}" {% endif %}style="max-width:{{ sig_w }}mm;max-height:{{ sig_h }}mm;transform:translate({{ rev.signature_x|stringformat:"f" }}mm,{{ rev.signature_y|stringformat:"f" }}mm)">{% endif %}
+        {% if seal_uri %}<img src="{{ seal_uri }}" alt="" {% if preview %}data-drag="seal" data-x="{{ rev.seal_x|stringformat:"f" }}" data-y="{{ rev.seal_y|stringformat:"f" }}" {% endif %}style="max-width:{{ seal_w }}mm;max-height:{{ seal_h }}mm;transform:translate({{ rev.seal_x|stringformat:"f" }}mm,{{ rev.seal_y|stringformat:"f" }}mm)">{% endif %}
+      </div>
+      <div class="line">Authorized Signatory</div>
+    </div>
+    <div class="sign">
+      <div class="for">Accepted for {{ quotation.customer_name }}</div>
+      <div class="art"></div>
+      <div class="line">Name, Signature &amp; Company Seal</div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div>{{ footer_phone }}</div>
+    <div class="mid">{{ footer_email }}</div>
+    <div class="end">{{ settings_obj.address }}</div>
+  </div>
+</div>
+{% endwith %}
+{% if preview %}
+<script>
+(function () {
+  var PX = 96 / 25.4;
+  document.querySelectorAll("[data-drag]").forEach(function (img) {
+    var x = parseFloat(img.dataset.x) || 0, y = parseFloat(img.dataset.y) || 0, start = null;
+    img.addEventListener("pointerdown", function (e) {
+      start = { px: e.clientX, py: e.clientY, x: x, y: y };
+      img.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    img.addEventListener("pointermove", function (e) {
+      if (!start) return;
+      x = Math.round((start.x + (e.clientX - start.px) / PX) * 10) / 10;
+      y = Math.round((start.y + (e.clientY - start.py) / PX) * 10) / 10;
+      img.style.transform = "translate(" + x + "mm," + y + "mm)";
+    });
+    img.addEventListener("pointerup", function () {
+      if (!start) return;
+      start = null;
+      parent.postMessage({ quotationDrag: img.dataset.drag, x: x, y: y }, "*");
+    });
+  });
+})();
+</script>
+{% endif %}
+</body>
+</html>

@@ -29,7 +29,7 @@
 
         {% if scope == 'product' %}
         <div class="col-auto">
-            <select class="form-select" id="faqProductSelect" onchange="window.location.href='{% url 'faq_list' %}?scope=product&product_id='+this.value">
+            <select class="form-select" id="faqProductSelect" data-product-search onchange="window.location.href='{% url 'faq_list' %}?scope=product&product_id='+this.value">
                 <option value="">Select Product</option>
                 {% for p in products %}
                 <option value="{{ p.id }}" {% if product and product.id == p.id %}selected{% endif %}>{{ p.name }}</option>

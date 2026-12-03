@@ -365,6 +365,7 @@ class OrderRequest(models.Model):
 
     design_file = models.FileField(upload_to="order_request/design_files/", blank=True, null=True)
     is_urgent = models.BooleanField(default=False)
+    sample_given = models.BooleanField(default=False)
     work_assign = models.ForeignKey('authentication.CustomUser',on_delete=models.SET_NULL,null=True, blank=True,related_name='assigned_orders')
     special_instructions = models.TextField(blank=True, null=True)
     order_created_date = models.DateField(null=True, blank=True)

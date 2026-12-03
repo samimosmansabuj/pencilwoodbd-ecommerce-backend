@@ -275,7 +275,7 @@
                             <select class="form-select"
                                     name="applicable_products"
                                     multiple
-                                    id="coupon_products"
+                                    id="coupon_products" data-product-search
                                     size="6">
                                 {% for p in products %}
                                     <option value="{{ p.id }}">
@@ -326,7 +326,7 @@
                             <div class="row g-2 align-items-end">
                                 <div class="col-md-6">
                                     <label class="form-label mb-1">Product</label>
-                                    <select class="form-select tier-products">
+                                    <select class="form-select tier-products" data-product-search>
                                         <option value="">-- Select product --</option>
                                         {% for p in products %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
                                     </select>
@@ -450,11 +450,13 @@ document.addEventListener("submit", async function (e) {
 document.getElementById("selectAllProductsBtn")?.addEventListener("click", function () {
     const select = document.getElementById("coupon_products");
     Array.from(select.options).forEach(opt => opt.selected = true);
+    window.jQuery("#coupon_products").productSearchRefresh();
 });
 
 document.getElementById("clearAllProductsBtn")?.addEventListener("click", function () {
     const select = document.getElementById("coupon_products");
     Array.from(select.options).forEach(opt => opt.selected = false);
+    window.jQuery("#coupon_products").productSearchRefresh();
 });
 
 document.getElementById("selectAllLandingPagesBtn")?.addEventListener("click", function () {
@@ -512,6 +514,7 @@ document.addEventListener("click", function (e) {
     Array.from(productSelect.options).forEach(opt => {
         opt.selected = productIds.includes(opt.value);
     });
+    window.jQuery("#coupon_products").productSearchRefresh();
 });
 
 document.getElementById("CouponModal")?.addEventListener("hidden.bs.modal", function () {
@@ -521,6 +524,7 @@ document.getElementById("CouponModal")?.addEventListener("hidden.bs.modal", func
     document.getElementById("coupon_modal_title").textContent = "Add Coupon";
     Array.from(document.getElementById("coupon_landing_pages").options).forEach(o => o.selected = false);
     Array.from(document.getElementById("coupon_products").options).forEach(o => o.selected = false);
+    window.jQuery("#coupon_products").productSearchRefresh();
     document.getElementById("tiersContainer").innerHTML = "";
 });
 

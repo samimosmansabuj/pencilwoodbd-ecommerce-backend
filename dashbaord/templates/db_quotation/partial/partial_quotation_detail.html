@@ -1,0 +1,71 @@
+{% load quotation_tags %}
+<div class="main-content">
+  <div class="card"><div class="card-body">
+    <div class="d-flex justify-content-between flex-wrap gap-2">
+      <div>
+        <h4 class="mb-1">{{ quotation.number }} <span class="badge {% if quotation.display_status == 'converted' %}bg-success{% elif quotation.display_status == 'lost' %}bg-danger{% elif quotation.display_status == 'expired' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">{{ quotation.display_status_label }}</span></h4>
+        <div>{{ quotation.customer_name }}{% if quotation.phone %} · {{ quotation.phone }}{% endif %}</div>
+        <div class="small text-muted">Latest v{{ rev.version }} · issued {{ rev.date|date:"d M Y" }} · expires {{ rev.expiry_date|date:"d M Y" }}</div>
+        {% if quotation.order_request %}<div class="small"><a href="{% url 'order_request_detail' quotation.order_request.pk %}">Order Request #{{ quotation.order_request.pk }}</a></div>{% endif %}
+        {% if quotation.converted_order %}<div class="small"><a href="{% url 'order_detail' quotation.converted_order.pk %}">Order #{{ quotation.converted_order.order_id }}</a></div>{% endif %}
+        {% if quotation.in_samples %}<div class="small text-warning">Tracked in <a href="{% url 'sample_detail' quotation.order_request.sample_record.pk %}">Samples</a></div>{% endif %}
+      </div>
+      <div class="d-flex gap-2 flex-wrap align-items-start">
+        <a class="btn btn-outline-secondary" href="{% url 'quotation_list' %}">All Quotations</a>
+        <button type="button" class="btn btn-secondary" data-bs-toggle="modal" data-bs-target="#activityLogModal">Activity Log</button>
+        <a class="btn btn-outline-secondary" href="{% url 'quotation_edit' quotation.pk %}">Edit</a>
+        <a class="btn btn-outline-dark" target="_blank" href="{% url 'quotation_print' quotation.pk %}">View</a>
+        <a class="btn btn-outline-dark" href="{% url 'quotation_pdf' quotation.pk %}">Download PDF</a>
+        {% if quotation.status != 'converted' %}<a class="btn btn-success" href="{% url 'add_order' %}?quotation={{ quotation.pk }}">Convert to Order</a>{% endif %}
+      </div>
+    </div>
+  </div></div>
+
+  <div class="card"><div class="card-body">
+    <h5>Items (v{{ rev.version }})</h5>
+    <form method="post" action="{% url 'quotation_action' quotation.pk 'select' %}">
+      {% csrf_token %}
+      <table class="table align-middle">
+        <thead><tr><th>Item</th><th>Specification</th><th class="text-end">Qty</th><th class="text-end">Unit Price</th><th class="text-end">Amount</th></tr></thead>
+        <tbody>
+          {% for row in rows %}{% for line in row.lines %}
+          <tr {% if line.selected %}class="table-success"{% endif %}>
+            {% if forloop.first %}<td rowspan="{{ row.lines|length }}"><strong>{{ row.item.name }}</strong></td><td rowspan="{{ row.lines|length }}">{{ row.item.spec|linebreaksbr }}</td>{% endif %}
+            <td class="text-end">
+              {% if row.slab %}<label class="d-inline-flex gap-2 align-items-center"><input type="radio" name="slab_{{ row.index }}" value="{{ forloop.counter0 }}" {% if line.selected %}checked{% endif %}>{{ line.qty|qty }} pcs</label>{% else %}{{ line.qty|qty }} pcs{% endif %}
+            </td>
+            <td class="text-end">{{ line.unit|taka }}</td>
+            <td class="text-end">{{ line.amount|taka }}</td>
+          </tr>
+          {% endfor %}{% endfor %}
+        </tbody>
+        <tfoot>
+          {% if rev.total_ready %}
+          <tr><th colspan="4" class="text-end">Total Quotation Value</th><th class="text-end">{{ rev.total|taka }}</th></tr>
+          <tr><td colspan="4" class="text-end">Advance ({{ rev.advance_percent|percent }})</td><td class="text-end">{{ rev.advance|taka }}</td></tr>
+          <tr><td colspan="4" class="text-end">Balance ({{ rev.balance_percent|percent }})</td><td class="text-end">{{ rev.balance|taka }}</td></tr>
+          {% elif options %}
+          {% for opt in options.options %}
+          <tr><th colspan="4" class="text-end">Total with {{ opt.qty|qty }} pcs option</th><th class="text-end">{{ opt.total|taka }}</th></tr>
+          <tr><td colspan="4" class="text-end">Advance ({{ rev.advance_percent|percent }})</td><td class="text-end">{{ opt.advance|taka }}</td></tr>
+          <tr><td colspan="4" class="text-end">Balance ({{ rev.balance_percent|percent }})</td><td class="text-end">{{ opt.balance|taka }}</td></tr>
+          {% endfor %}
+          {% else %}
+          <tr><td colspan="5" class="text-end text-muted">Select the accepted quantity for each slab item to confirm the total.</td></tr>
+          {% endif %}
+        </tfoot>
+      </table>
+      {% for row in rows %}{% if row.slab %}<button class="btn btn-primary">Save Accepted Quantity</button>{% endif %}{% endfor %}
+    </form>
+  </div></div>
+
+  <div class="card"><div class="card-body">
+    <h5>History · quoted {{ history|length }} time{{ history|length|pluralize }}</h5>
+    {% include 'db_quotation/partial/partial_quotation_history.html' with q=quotation %}
+  </div></div>
+
+  {% url 'quotation_action' quotation.pk 'note' as note_url %}
+  {% url 'quotation_action' quotation.pk 'status' as status_url %}
+  {% include 'db_quotation/partial/partial_follow_up.html' with obj=quotation note_url=note_url status_url=status_url %}
+</div>
+{% include 'db_quotation/partial/partial_activity_log.html' with obj=quotation %}

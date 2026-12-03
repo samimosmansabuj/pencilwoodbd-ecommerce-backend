@@ -92,6 +92,21 @@
                 <button type="button" class="btn btn-secondary" data-bs-toggle="modal" data-bs-target="#requestActivityLogModal">
                     <i class="bi bi-clock-history me-2"></i> Activity Log
                 </button>
+
+                <a href="{% url 'quotation_new' %}?order_request={{ order_request.pk }}" class="btn btn-primary">
+                    <i class="bi bi-file-earmark-text me-2"></i> Generate Quotation
+                </a>
+
+                <form method="post" action="{% url 'toggle_sample' order_request.pk %}">
+                    {% csrf_token %}
+                    <button class="btn {% if order_request.sample_given %}btn-warning{% else %}btn-outline-warning{% endif %}">
+                        <i class="bi bi-box-seam me-2"></i> {% if order_request.sample_given %}Sample Given (remove){% else %}Mark Sample Given{% endif %}
+                    </button>
+                </form>
+
+                {% for q in order_request.quotations.all %}
+                <a href="{% url 'quotation_detail' q.pk %}" class="btn btn-outline-secondary">{{ q.number }}</a>
+                {% endfor %}
             
                 
 

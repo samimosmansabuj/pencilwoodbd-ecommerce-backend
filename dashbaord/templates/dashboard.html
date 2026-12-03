@@ -85,6 +85,18 @@
     });
   </script>
 
+  <style>
+    .select2-container .select2-dropdown,
+    .select2-container .select2-dropdown .select2-search,
+    .select2-container .select2-dropdown .select2-results,
+    .select2-container .select2-dropdown .select2-results__options { background: #0f1535 !important; color: #d3d7dc !important; border-color: rgba(255,255,255,.15) !important; }
+    body .select2-container .select2-dropdown .select2-search .select2-search__field,
+    body .select2-container .select2-dropdown .select2-search .select2-search__field:focus { background: #181f4a !important; color: #fff !important; border: 1px solid rgba(255,255,255,.15) !important; box-shadow: none !important; outline: 0 !important; }
+    .select2-container .select2-dropdown .select2-results__option { background: transparent !important; color: #d3d7dc !important; }
+    .select2-container .select2-dropdown .select2-results__option--highlighted,
+    .select2-container .select2-dropdown .select2-results__option[aria-selected=true],
+    .select2-container .select2-dropdown .select2-results__option--selected { background: #1f2a63 !important; color: #fff !important; }
+  </style>
 </head>
 
 {% block for_invoice %}
@@ -182,6 +194,7 @@ hx-headers='{"x-csrftoken": "{{ csrf_token }}"}'>
 	<script src="{% static 'dashboard_assets/plugins/select2/js/select2-custom.js' %}"></script>
   
   <script src="{% static 'dashboard_assets/plugins/select2/js/select2-custom.js' %}"></script>
+  <script src="{% static 'dashboard_assets/js/product-search.js' %}?v=3"></script>
   <script src="{% static 'dashboard_assets/js/dashboard2.js' %}"></script>
   <script src="{% static 'dashboard_assets/plugins/simplebar/js/simplebar.min.js' %}"></script>
   <script src="{% static 'dashboard_assets/js/main.js' %}"></script>

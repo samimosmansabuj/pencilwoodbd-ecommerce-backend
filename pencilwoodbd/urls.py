@@ -19,6 +19,7 @@ urlpatterns = [
     path('', include('marketing.urls')),
     path('', include('offers.urls')),
     path('', include('campaigns.urls')),
+    path('', include('quotation.urls')),
     
     path('', include('dashbaord.urls')),
     path('', include('tracking.urls')),

@@ -16,7 +16,7 @@
                 <span class="material-icons-outlined position-absolute ms-3 translate-middle-y start-0 top-50 fs-5">search</span>
             </div>
 
-            <select name="product" class="form-select btn-filter" style="width:auto;max-width:240px;" title="Product">
+            <select name="product" data-product-search class="form-select btn-filter" style="width:auto;max-width:240px;" title="Product">
                 <option value="">All Products</option>
                 {% for p in products %}
                     <option value="{{ p.id }}" {% if filters.product == p.id|stringformat:"s" %}selected{% endif %}>{{ p.name|truncatechars:40 }}{% if p.slug %} ({{ p.slug|truncatechars:25 }}){% endif %}</option>
