@@ -855,6 +855,8 @@ class PlaceOrderAPIView(APIView):
 
                 order = Order.objects.create(
                     customer=customer,
+                    customer_name=str(name or "").strip()[:100],
+                    whatsapp=str(request.data.get("whatsapp") or "").strip()[:20],
                     shipping_address=address.street_01,
                     district=address.district,
                     coupon=applied_coupon,

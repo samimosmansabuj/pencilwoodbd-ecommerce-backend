@@ -9,8 +9,9 @@ from django.db import transaction
 from django.db.models import F
 from decimal import Decimal
 from product.serializers import ProductSerializer
-from .models import HomeSlider, NewsFeed, LandingPageProduct
-from product.models import Product, Category, ProductVariant, AddToCart
+from .models import HomeSlider, NewsFeed, LandingPageProduct, SiteDeliveryChargeConfig
+from site_app.delivery_charge import get_delivery_rule
+from product.models import Product, Category, ProductVariant, AddToCart, resolve_is_customized, clean_customization_note, customization_extra
 from pencilwoodbd.choices import (
     CATEGORY_PRODUCT_STATUS,
     STATUS,
@@ -89,6 +90,15 @@ class LandingPageProductViews(APIView):
                 by_id = {p.id: p for p in product}
                 for row in rows:
                     cp = found.get(row.get("id"))
+                    product_obj = by_id[row["id"]]
+                    variant_objs = {v.id: v for v in product_obj.variants.all()}
+                    for v_row in row.get("variants") or []:
+                        v_obj = variant_objs.get(v_row.get("id"))
+                        if v_obj is None:
+                            continue
+                        v_row["customization_price"] = float(customization_extra(product_obj, True, v_obj))
+                        if cp is not None:
+                            v_row["campaign_pricing"] = resolve_line_price(cp.campaign, cp, product_obj, v_obj).as_public()
                     if cp is None:
                         continue
                     line = resolve_line_price(cp.campaign, cp, by_id[row["id"]]).as_public()
@@ -104,6 +114,11 @@ class LandingPageProductViews(APIView):
                             "title": landing_page.title,
                             "description": landing_page.description,
                             "product": rows,
+                            "delivery": {
+                                "global": SiteDeliveryChargeConfig.get_solo().area_and_charge or {},
+                                "count_mode": get_delivery_rule()[0],
+                                "order_wise_amount_source": get_delivery_rule()[1],
+                            },
                         },
                     },
                     status=status.HTTP_200_OK,
@@ -322,6 +337,8 @@ class LandingPageOrderAPI(APIView):
                 
                 order = Order.objects.create(
                     customer=customer,
+                    customer_name=str(data.get("name") or "").strip()[:100],
+                    whatsapp=str(data.get("whatsapp_number") or data.get("whatsapp") or "").strip()[:20],
                     shipping_address=address,
                     district=district,
                     note=data.get("note", ""),
@@ -400,7 +417,8 @@ class OrderCreateAPIView(APIView):
 
     def create_order_item(self, order: object, products, amount):
         order_items = []
-        for product in products:
+        line_meta = getattr(self, "line_meta", {})
+        for index, product in enumerate(products):
             raw_id = product.get("id")
             try:
                 product_id = int(raw_id)
@@ -408,6 +426,9 @@ class OrderCreateAPIView(APIView):
                 raise Exception(f"Invalid product id in order item: {raw_id!r}")
 
             prod = Product.objects.get(pk=product_id)
+            if index in line_meta:
+                order_items.append(self.create_variant_order_item(order, prod, line_meta[index]))
+                continue
             quantity = int(product.get("quantity", 1))
             unit_price = Decimal(str(product.get("price", 0)))
             is_gift = product.get("product_type") == "FREE"
@@ -450,6 +471,93 @@ class OrderCreateAPIView(APIView):
 
         return order_items
 
+    def create_variant_order_item(self, order, prod, meta):
+        result = meta["result"]
+        variant = meta["variant"]
+        quantity = result.quantity
+        if variant is not None:
+            locked = ProductVariant.objects.select_for_update().get(id=variant.id)
+            if locked.available_stock < quantity:
+                raise Exception(f"Not enough inventory for {prod.name}")
+            locked.inventory_quantity -= quantity
+            locked.save()
+            prod.inventory_quantity = sum(v.inventory_quantity for v in prod.variants.filter(is_active=True))
+            prod.save(update_fields=["inventory_quantity"])
+        elif prod.inventory_type == "in_stock":
+            if prod.inventory_quantity < quantity:
+                raise Exception(f"Not enough inventory for {prod.name}")
+            prod.inventory_quantity -= quantity
+            prod.save(update_fields=["inventory_quantity"])
+
+        source = variant if variant is not None else prod
+        snapshot = {
+            "is_gift": False,
+            "customized": meta["is_customized"],
+            "customization_price": float(result.extra),
+            "customization_data": meta["customization_data"],
+        }
+        if result.applies:
+            snapshot.update(campaign_snapshot(result))
+        return OrderItem.objects.create(
+            order=order,
+            product=prod,
+            variant=variant,
+            product_name=prod.name,
+            quantity=quantity,
+            price=source.price + result.extra,
+            discount_price=result.final_unit_price,
+            customization_note=meta["customization_note"] or None,
+            snapshot=snapshot,
+            **(order_item_campaign_fields(result) if result.applies else {}),
+        )
+
+    def verify_variant_line(self, index, product, prod, landing_campaigns):
+        variant = None
+        if product.has_variants:
+            variant = ProductVariant.objects.filter(
+                id=prod.get("variant_id") or 0, product=product, is_active=True
+            ).first()
+            if variant is None:
+                raise Exception("Please choose an available variant.")
+        quantity = int(prod.get("quantity", 1))
+        if quantity < 1:
+            raise Exception("Invalid quantity.")
+
+        is_customized = resolve_is_customized(product, prod.get("is_customized"))
+        note = clean_customization_note(product, prod.get("customization_note"), is_customized)
+        if is_customized and not note.strip():
+            raise Exception("Please write the customization details.")
+        raw_data = prod.get("customization_data") if is_customized else None
+        customization_data = {}
+        if isinstance(raw_data, dict):
+            for key, value in list(raw_data.items())[:25]:
+                key, value = str(key).strip()[:80], str(value if value is not None else "").strip()[:400]
+                if key and value:
+                    customization_data[key] = value
+
+        line = {"product": product, "variant": variant, "quantity": quantity,
+                "is_customized": is_customized, "line_id": index}
+        found = landing_campaigns.get(product.id)
+        if found is not None:
+            line["campaign_slug"] = found.campaign.slug
+            line["surface"] = "LANDING"
+        result = resolve_lines([line])[0]
+        if result.is_campaign_line and not result.valid:
+            raise Exception("Campaign offer is no longer available. Please reload the page.")
+        if Decimal(str(prod.get("price"))) != result.final_unit_price:
+            raise Exception("Product price and given price are not same.")
+        stock = variant.available_stock if variant is not None else product.available_stock
+        if stock < quantity:
+            raise Exception("Product not available in our Inventory.")
+
+        if result.applies:
+            self.campaign_lines[product.id] = result
+        self.line_meta[index] = {
+            "variant": variant, "result": result, "is_customized": is_customized,
+            "customization_note": note, "customization_data": customization_data,
+        }
+        self.productTotal += result.line_total
+
     def check_free_product(self, reference_product: int, product: object):
         reference = Product.objects.get(pk=reference_product)
         if not reference:
@@ -465,11 +573,12 @@ class OrderCreateAPIView(APIView):
         products = []
         self.productTotal = 0
         self.campaign_lines = {}
+        self.line_meta = {}
         landing_campaigns = auto_campaign_map(
             [p.get("id") for p in product_data if str(p.get("id") or "").isdigit() and p.get("product_type") != "FREE"],
             "LANDING",
         )
-        for prod in product_data:
+        for index, prod in enumerate(product_data):
             raw_id = prod.get("id", None)
             if raw_id is None or str(raw_id).strip().lower() in ("undefined", "null", ""):
                 raise Exception(f"Invalid product id received: {raw_id!r} for item '{prod.get('name', 'unknown')}'")
@@ -486,7 +595,10 @@ class OrderCreateAPIView(APIView):
             product_type = prod.get("product_type")
             reference_product = prod.get("reference_product", None)
 
-            if product_type == "FREE" and reference_product:
+            if product_type != "FREE" and (prod.get("variant_id") or "is_customized" in prod):
+                self.verify_variant_line(index, product, prod, landing_campaigns)
+                products.append(product)
+            elif product_type == "FREE" and reference_product:
                 if self.check_free_product(reference_product, product) is False:
                     raise Exception("Free Product not available.")
                 products.append(product)
@@ -522,9 +634,13 @@ class OrderCreateAPIView(APIView):
         phone = normalize_bd_phone(data.get("phone"))
         if not phone:
             raise Exception("A valid Bangladeshi mobile number is required.")
+        whatsapp = str(data.get("whatsapp") or "").strip()[:20] or None
         customer, created = Customer.objects.get_or_create(
-            phone=phone, defaults={"name": data.get("name")}
+            phone=phone, defaults={"name": data.get("name"), "whatsapp": whatsapp}
         )
+        if whatsapp and not customer.whatsapp:
+            customer.whatsapp = whatsapp
+            customer.save(update_fields=["whatsapp", "updated_at"])
         return customer
 
     def post(self, request, *args, **kwargs):
@@ -665,6 +781,8 @@ class OrderCreateAPIView(APIView):
 
                 order = Order.objects.create(
                     customer=customer,
+                    customer_name=str((data.get("customer") or {}).get("name") or "").strip()[:100],
+                    whatsapp=str((data.get("customer") or {}).get("whatsapp") or "").strip()[:20],
                     shipping_address=address,
                     district=normalize_district(data.get("customer", {}).get("district")),
                     note=data.get("note", ""),
@@ -876,12 +994,13 @@ class ApplyCouponAPIView(APIView):
                 except (TypeError, ValueError):
                     quantity = 1
                 prepared.append({"product": product, "variant": variant, "quantity": quantity,
+                                 "is_customized": resolve_is_customized(product, row.get("is_customized")) if "is_customized" in row else False,
                                  "campaign_slug": (str(row.get("campaign") or "").strip() or None),
                                  "surface": row.get("surface")})
             eligible, excluded = coupon_split(resolve_lines(prepared))
             self._campaign_excluded = bool(excluded)
             for r in eligible:
-                subtotal += Decimal(str(r.unit_price)) * r.quantity
+                subtotal += Decimal(str(r.final_unit_price)) * r.quantity
                 if r.product.id not in product_ids:
                     product_ids.append(r.product.id)
             return subtotal, product_ids

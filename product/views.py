@@ -50,6 +50,14 @@ def _variant_customization_price(data):
     return value if value >= 0 else None
 
 
+def _variant_details(data):
+    return {
+        "title": str(data.get("title") or "").strip()[:150],
+        "description": str(data.get("description") or "").strip()[:2000],
+        "customization_fields": clean_customization_fields(data.get("customization_fields")),
+    }
+
+
 def _customization_price_from_post(post):
     from decimal import Decimal, InvalidOperation
     try:
@@ -371,6 +379,7 @@ def add_product(request):
                         inventory_quantity=parse_int(data.get("inventory_quantity")),
                         is_active=data.get("is_active", True),
                         is_default=is_default_flag,
+                        **_variant_details(data),
                     )
                     _save_variant_images(request, product, variant, data)
                     created_variants.append(variant)
@@ -445,6 +454,9 @@ def product_update(request, pk):
             "discount_price": str(v.discount_price),
             "cost_price": str(v.cost_price) if v.cost_price is not None else "",
             "customization_price": str(v.customization_price) if v.customization_price is not None else "",
+            "title": v.title,
+            "description": v.description,
+            "customization_fields": v.customization_fields or [],
             "inventory_quantity": v.inventory_quantity,
             "is_active": v.is_active,
             "is_default": v.is_default,
@@ -621,6 +633,8 @@ def product_update(request, pk):
                         variant.discount_price = parse_decimal(data.get("discount_price"), default=variant.discount_price)
                         variant.cost_price = parse_decimal(data.get("cost_price"), default=variant.cost_price or Decimal("0"))
                         variant.customization_price = _variant_customization_price(data)
+                        for attr, value in _variant_details(data).items():
+                            setattr(variant, attr, value)
                         variant.inventory_quantity = parse_int(data.get("inventory_quantity"), default=variant.inventory_quantity)
                         variant.is_active = data.get("is_active", variant.is_active)
                         variant.is_default = is_default_flag
@@ -638,6 +652,7 @@ def product_update(request, pk):
                             inventory_quantity=parse_int(data.get("inventory_quantity")),
                             is_active=data.get("is_active", True),
                             is_default=is_default_flag,
+                            **_variant_details(data),
                         )
                         _save_variant_images(request, product, variant, data)
                         existing_ids.append(variant.id)

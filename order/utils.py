@@ -282,7 +282,7 @@ def build_order_bill(order, request=None):
         "date": created.strftime("%d %b %Y, %I:%M %p"),
         "payment_type": "Cash on Delivery" if str(order.payment_type).lower() == "cod" else order.get_payment_type_display(),
         "customer": {
-            "name": getattr(customer, "name", "") or "",
+            "name": order.display_customer_name,
             "phone": getattr(customer, "phone", "") or "",
             "address": order.shipping_address or "",
             "district": order.district or "",

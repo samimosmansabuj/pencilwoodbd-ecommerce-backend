@@ -100,7 +100,7 @@
                     </td>
 
                     <td>
-                        <a class="d-flex align-items-center gap-3" href="javascript:void(0);" onclick="copyCustomerName('{{ order.customer.name|escapejs }}', this)" title="Click to copy customer name">
+                        <a class="d-flex align-items-center gap-3" href="javascript:void(0);" onclick="copyCustomerName('{{ order.display_customer_name|escapejs }}', this)" title="Click to copy customer name">
                             <div class="customer-pic">
                                 <img src="https://placehold.co/110x110/png" class="rounded-circle" width="40"
                                     height="40">
@@ -108,7 +108,7 @@
                             <div>
                                 <div class="d-flex align-items-center gap-1">
                                     <p class="mb-0 customer-name fw-bold">
-                                        {{ order.customer.name }}
+                                        {{ order.display_customer_name }}
                                     </p>
                                     {% if order.has_customization %}
                                     <i class="bi bi-palette-fill text-warning" style="font-size:1rem;"

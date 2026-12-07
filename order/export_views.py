@@ -225,7 +225,7 @@ class OrderExportCSVView(LoginRequiredMixin, View):
 
             # Customer
             customer   = order.customer
-            cust_name  = customer.name  if customer else ""
+            cust_name  = order.display_customer_name
             cust_phone = customer.phone if customer else ""
             cust_email = (customer.email if hasattr(customer, "email") else "") if customer else ""
 
@@ -483,7 +483,7 @@ class OrderShortDetailView(LoginRequiredMixin, View):
                 "coupon_discount":  float(order.coupon_discount or 0),
                 "extra_discount":   float(order.extra_discount or 0),
                 # customer
-                "customer_name":    customer.name if customer else "",
+                "customer_name":    order.display_customer_name,
                 "customer_phone":   customer.phone if customer else "",
                 "customer_email":   (customer.email if hasattr(customer, "email") else "") if customer else "",
                 # address

@@ -116,7 +116,7 @@ def order_blocks(start, end, statuses, sec):
         listing.append([
             o.order_id or o.id,
             timezone.localtime(o.created_at).strftime("%d %b %Y"),
-            customer.name if customer else "-",
+            o.display_customer_name or "-",
             (customer.phone if customer else "") or "-",
             o.district or "-",
             f["qty"],

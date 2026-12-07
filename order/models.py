@@ -49,6 +49,8 @@ class Order(models.Model):
     # One-time token created when the add-order form is opened (see OrderRequest.submit_token).
     submit_token = models.UUIDField(null=True, blank=True, unique=True, editable=False)
     customer = models.ForeignKey(Customer, on_delete=models.SET_NULL, related_name='orders', null=True, blank=True)
+    customer_name = models.CharField(max_length=100, blank=True, default="")
+    whatsapp = models.CharField(max_length=20, blank=True, default="")
 
     shipping_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     tax_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
@@ -155,6 +157,14 @@ class Order(models.Model):
         if not self.order_id:
             self.order_id = self.generate_order_id()
         super().save(*args, **kwargs)
+
+    @property
+    def display_customer_name(self):
+        return self.customer_name or (self.customer.name if self.customer else "") or ""
+
+    @property
+    def display_whatsapp(self):
+        return self.whatsapp or (self.customer.whatsapp if self.customer else "") or ""
 
     @property
     def has_customization(self):

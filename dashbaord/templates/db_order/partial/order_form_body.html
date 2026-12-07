@@ -22,7 +22,7 @@
                 class="d-flex flex-lg-row flex-column align-items-start align-items-lg-center justify-content-between gap-3">
                 <div class="flex-grow-1">
                     <h4 class="fw-bold">Order #{{order.order_id}}</h4>
-                    <p class="mb-0">Customer ID : <a href="javascript:;">{{order.customer.name}}</a></p>
+                    <p class="mb-0">Customer ID : <a href="javascript:;">{{order.display_customer_name}}</a></p>
                 </div>
                 <div class="overflow-auto">
                     <div class="btn-group position-static">
@@ -78,7 +78,7 @@
                         <div class="col-md-6">
                             <label class="form-label">Name</label>
                             <input type="text" class="form-control" name="name" placeholder="Enter Your Name" required
-                                value="{% if order %}{{ order.customer.name|default:'' }}{% endif %}">
+                                value="{% if order %}{{ order.display_customer_name|default:'' }}{% endif %}">
                         </div>
 
                         <div class="col-md-4">
@@ -96,6 +96,13 @@
                             <input type="text" class="form-control" name="second_phone"
                                 placeholder="Second Phone Number"
                                 value="{% if order %}{{ order.customer.second_phone|default:'' }}{% endif %}">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">WhatsApp number (Optional)</label>
+                            <input type="text" class="form-control" name="whatsapp" maxlength="20"
+                                placeholder="WhatsApp Number"
+                                value="{% if order %}{{ order.whatsapp|default:'' }}{% endif %}">
                         </div>
 
                         <div class="col-md-6">
@@ -755,7 +762,7 @@
     (function () {
         const data = {{ prefill_json|safe }};
         const form = document.getElementById("order-form");
-        ["company", "name", "email", "phone", "second_phone", "shipping_address", "district", "source", "advance_amount"].forEach(function (key) {
+        ["company", "name", "email", "phone", "second_phone", "whatsapp", "shipping_address", "district", "source", "advance_amount"].forEach(function (key) {
             const el = form.elements[key];
             if (!el || !data[key]) return;
             el.value = data[key];
