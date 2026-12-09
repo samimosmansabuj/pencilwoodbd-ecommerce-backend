@@ -33,6 +33,14 @@
     </div></div>
 
     <div class="card"><div class="card-body">
+      <h5>Default VAT &amp; Tax</h5>
+      <div class="row g-3">
+        <div class="col-md-6"><label class="form-label">VAT %</label><input type="number" min="0" max="100" step="0.01" class="form-control" name="default_vat_percent" value="{{ s.default_vat_percent|stringformat:'f' }}"></div>
+        <div class="col-md-6"><label class="form-label">Tax %</label><input type="number" min="0" max="100" step="0.01" class="form-control" name="default_tax_percent" value="{{ s.default_tax_percent|stringformat:'f' }}"></div>
+      </div>
+    </div></div>
+
+    <div class="card"><div class="card-body">
       <h5>Logo</h5>
       {% if s.display_logo %}
       <div class="border rounded p-2 mb-2 bg-white d-inline-block"><img src="{{ s.display_logo.url }}" style="max-height:80px"></div>
@@ -80,6 +88,72 @@
     </form>
   </div></div>
   {% endfor %}
+  <div class="card"><div class="card-body">
+    <h5>Terms &amp; Conditions List</h5>
+    <div class="small text-muted mb-2">Available in text: {customer} {advance_percent} {advance_amount} {balance_percent} {balance_amount} {validity_days}</div>
+    {% for t in terms %}
+    <form method="post" class="border rounded p-2 mb-2">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="term_save">
+      <input type="hidden" name="term_id" value="{{ t.pk }}">
+      <input class="form-control mb-1" name="label" value="{{ t.label }}" placeholder="Condition name">
+      <textarea class="form-control mb-1" rows="2" name="text" placeholder="Condition text">{{ t.text }}</textarea>
+      <div class="d-flex flex-wrap gap-3 align-items-center">
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="show_advance" id="adv-{{ t.pk }}" {% if t.show_advance %}checked{% endif %}><label class="form-check-label" for="adv-{{ t.pk }}">Payment condition (shows advance &amp; balance)</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="is_default" id="def-{{ t.pk }}" {% if t.is_default %}checked{% endif %}><label class="form-check-label" for="def-{{ t.pk }}">Pre-select in new quotations</label></div>
+        <button class="btn btn-sm btn-outline-primary ms-auto">Save</button>
+        <button class="btn btn-sm btn-outline-danger" name="action" value="term_delete" onclick="return confirm('Delete this condition?')">Delete</button>
+      </div>
+    </form>
+    {% endfor %}
+    <form method="post" class="border rounded p-2 border-primary">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="term_save">
+      <div class="fw-bold mb-1">Add new condition</div>
+      <input class="form-control mb-1" name="label" placeholder="Condition name" required>
+      <textarea class="form-control mb-1" rows="2" name="text" placeholder="Condition text" required></textarea>
+      <div class="d-flex flex-wrap gap-3 align-items-center">
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="show_advance" id="adv-new"><label class="form-check-label" for="adv-new">Payment condition (shows advance &amp; balance)</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="is_default" id="def-new" checked><label class="form-check-label" for="def-new">Pre-select in new quotations</label></div>
+        <button class="btn btn-sm btn-primary ms-auto">Add</button>
+      </div>
+    </form>
+  </div></div>
+
+  <div class="card"><div class="card-body">
+    <h5>Bank Accounts</h5>
+    {% for b in banks %}
+    <form method="post" class="border rounded p-2 mb-2">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="bank_save">
+      <input type="hidden" name="bank_id" value="{{ b.pk }}">
+      <div class="row g-2">
+        <div class="col-md-6"><input class="form-control" name="bank_name" value="{{ b.bank_name }}" placeholder="Bank name"></div>
+        <div class="col-md-6"><input class="form-control" name="account_name" value="{{ b.account_name }}" placeholder="Account name"></div>
+        <div class="col-md-6"><input class="form-control" name="account_number" value="{{ b.account_number }}" placeholder="Account number"></div>
+        <div class="col-md-3"><input class="form-control" name="branch" value="{{ b.branch }}" placeholder="Branch"></div>
+        <div class="col-md-3"><input class="form-control" name="routing_number" value="{{ b.routing_number }}" placeholder="Routing no."></div>
+        <div class="col-12 d-flex gap-2 justify-content-end">
+          <button class="btn btn-sm btn-outline-primary">Save</button>
+          <button class="btn btn-sm btn-outline-danger" name="action" value="bank_delete" onclick="return confirm('Delete this bank account?')">Delete</button>
+        </div>
+      </div>
+    </form>
+    {% endfor %}
+    <form method="post" class="border rounded p-2 border-primary">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="bank_save">
+      <div class="fw-bold mb-1">Add bank account</div>
+      <div class="row g-2">
+        <div class="col-md-6"><input class="form-control" name="bank_name" placeholder="Bank name" required></div>
+        <div class="col-md-6"><input class="form-control" name="account_name" placeholder="Account name" required></div>
+        <div class="col-md-6"><input class="form-control" name="account_number" placeholder="Account number" required></div>
+        <div class="col-md-3"><input class="form-control" name="branch" placeholder="Branch"></div>
+        <div class="col-md-3"><input class="form-control" name="routing_number" placeholder="Routing no."></div>
+        <div class="col-12 text-end"><button class="btn btn-sm btn-primary">Add</button></div>
+      </div>
+    </form>
+  </div></div>
   </div>
 
   <div class="col-xl-6">

@@ -8,59 +8,88 @@
 @font-face { font-family: "{{ fam }}"; font-weight: 700; src: url("{{ base }}-Bold.ttf"); }
 {% endfor %}
 :root { --navy: {{ settings_obj.primary_color }}; --label: {{ settings_obj.secondary_color }}; --soft: {{ settings_obj.soft_color }}; --line: {{ settings_obj.line_color }}; --grey: {{ settings_obj.muted_color }}; --text: {{ settings_obj.text_color }}; --panel: {{ settings_obj.panel_color }}; --thead: {{ settings_obj.thead_text_color }}; }
-@page { size: A4; margin: 0; }
+@page { size: A4; margin: 12mm 14.5mm {% if pdf %}24mm{% else %}12mm{% endif %} 14.5mm; }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: #d8dde6; }
 body { font-family: {% if settings_obj.font_family == "sans" %}"QtnSans", Arial, sans-serif{% else %}"QtnSerif", Georgia, "Times New Roman", serif{% endif %}; color: var(--text); font-size: {{ settings_obj.font_size }}pt; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.page { width: 210mm; height: 296mm; margin: 0 auto 8mm; background: #fff; padding: 12mm 14.5mm 10mm; position: relative; }
-.page.first { page-break-after: always; break-after: page; }
-.page.flow { height: auto; min-height: 296mm; }
+.doc { background: #fff; }
 .header { display: flex; border: 2px solid var(--navy); }
 .header .brand { flex: 1; padding: .5em .7em; border-right: 2px solid var(--navy); display: flex; align-items: center; gap: .7em; }
 .header .brand img { height: 3.4em; max-width: 30mm; object-fit: contain; }
 .header .name { font-size: 2.1em; font-weight: 700; color: var(--navy); line-height: 1.1; }
-.header .tag { color: var(--grey); font-size: 1em; margin-top: .2em; }
+.header .tag { color: var(--grey); margin-top: .2em; }
 .header .docmeta { flex: 1; padding: .4em .6em; text-align: right; }
 .header .title { font-size: 2.4em; font-weight: 700; color: var(--navy); line-height: 1.1; letter-spacing: .02em; }
 .header .docmeta div { color: var(--grey); }
-.panels { display: flex; margin-top: 5mm; border: 1px solid var(--line); background: var(--panel); }
+.panels { display: flex; margin-top: 5mm; border: 1px solid var(--line); background: var(--panel); break-inside: avoid; page-break-inside: avoid; }
 .panel { flex: 1; padding: .6em .8em; }
 .panel + .panel { border-left: 1px solid var(--line); }
 .panel .lbl { color: var(--label); font-weight: 700; font-size: .95em; text-transform: uppercase; letter-spacing: .03em; }
 .panel .big { font-size: 1.4em; font-weight: 700; color: var(--text); line-height: 1.25; }
+.panel .small { color: var(--grey); }
 .greeting { margin: 3mm 0 0; font-weight: 700; }
 .intro { margin: 1mm 0 0; }
 table.items { width: 100%; border-collapse: collapse; margin-top: 3mm; }
+table.items thead { display: table-header-group; }
+table.items tr { break-inside: avoid; page-break-inside: avoid; }
 table.items th { background: var(--navy); color: var(--thead); padding: .55em .6em; text-align: left; font-weight: 700; text-transform: uppercase; border: 1px solid var(--navy); line-height: 1.25; }
 table.items th.c, table.items td.c { text-align: center; }
 table.items td { border: 1px solid var(--line); padding: .55em .6em; vertical-align: top; }
 table.items td.num { text-align: right; white-space: nowrap; }
 table.items td.name { font-weight: 700; }
 table.items tr.picked td { background: var(--soft); font-weight: 700; }
-table.totals { width: 62%; margin: 6mm 0 0 auto; border-collapse: collapse; page-break-inside: avoid; break-inside: avoid; }
+table.items tr.sum td { background: var(--soft); font-weight: 700; color: var(--navy); text-align: right; }
+table.items tr.sum td.num { white-space: nowrap; }
+table.totals { width: 62%; margin: 6mm 0 0 auto; border-collapse: collapse; break-inside: avoid; page-break-inside: avoid; }
 table.totals td { border: 1px solid var(--line); padding: .45em .7em; text-align: right; text-transform: uppercase; vertical-align: top; }
 table.totals td.val { width: 32%; text-transform: none; }
 table.totals tr.main td { background: var(--soft); font-weight: 700; color: var(--navy); }
 table.totals tr.note td { text-align: left; text-transform: none; color: var(--grey); }
-.footer { position: absolute; left: 14.5mm; right: 14.5mm; bottom: 10mm; border-top: 1px solid var(--navy); padding-top: 1.6mm; display: flex; justify-content: space-between; gap: 6mm; color: var(--grey); font-size: .95em; }
-.page.flow .footer { position: static; margin-top: 10mm; }
-.footer .mid { text-align: center; }
-.footer .end { text-align: right; }
-h2.terms-title { margin: 0 0 3mm; color: var(--navy); font-size: 1.7em; text-transform: uppercase; line-height: 1.2; }
+.qnote { margin-top: 5mm; break-inside: avoid; page-break-inside: avoid; }
+.qnote b { color: var(--navy); }
+.terms-section { margin-top: 8mm; }
+h2.terms-title { margin: 0 0 3mm; color: var(--navy); font-size: 1.7em; text-transform: uppercase; line-height: 1.2; break-after: avoid; page-break-after: avoid; }
+h3.sub { margin: 6mm 0 2mm; color: var(--navy); font-size: 1.15em; text-transform: uppercase; break-after: avoid; page-break-after: avoid; }
+.bank-section { break-inside: avoid; page-break-inside: avoid; }
 table.terms { width: 100%; border-collapse: collapse; }
 table.terms td { border-bottom: 1px solid var(--line); padding: .5em .6em; vertical-align: top; }
 table.terms td.label { width: 36mm; color: var(--label); font-weight: 700; }
-.closing { margin: 3mm 0 0; font-style: italic; }
-.sign-row { display: flex; gap: 14mm; margin-top: 6mm; }
-.sign { flex: 1; padding-left: .6em; }
+table.bank { width: 100%; border-collapse: collapse; }
+table.bank th { text-align: left; color: var(--label); font-weight: 700; padding: .4em .6em; border-bottom: 1px solid var(--navy); }
+table.bank td { padding: .4em .6em; border-bottom: 1px solid var(--line); vertical-align: top; }
+.closing { margin: 4mm 0 0; font-style: italic; }
+.sig-wrap { display: flow-root; break-inside: avoid; page-break-inside: avoid; }
+.sign-row { display: flex; gap: 14mm; margin-top: 8mm; break-inside: avoid; page-break-inside: avoid; }
+.sign { flex: 1; padding-left: .6em; display: flex; flex-direction: column; }
 .sign .for { font-weight: 700; color: var(--navy); }
-.sign .art { height: 26mm; display: flex; align-items: flex-end; gap: 4mm; }
+.sign .art { flex: 1 1 auto; min-height: 16mm; display: flex; align-items: flex-end; gap: 4mm; }
 .sign .art img { object-fit: contain; }
-.sign .line { border-top: 1px solid var(--text); display: inline-block; min-width: 56mm; margin-top: 1mm; padding-top: 1mm; font-weight: 700; color: var(--navy); }
+.sign .line { border-top: 1px solid var(--text); align-self: flex-start; display: block; min-width: 56mm; margin-top: 1mm; padding-top: 1mm; font-weight: 700; color: var(--navy); }
 .sign .art img[data-drag] { outline: 1px dashed #0d6efd; cursor: move; touch-action: none; }
+.footer { border-top: 1px solid var(--navy); padding-top: 1.6mm; display: flex; justify-content: space-between; gap: 6mm; color: var(--grey); font-size: .95em; background: #fff; }
+.footer .mid { text-align: center; }
+.footer .end { text-align: right; }
 .toolbar { position: sticky; top: 0; z-index: 5; background: #17324d; padding: 8px 12px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; font-family: Arial, sans-serif; }
 .toolbar a, .toolbar button { background: #fff; color: #17324d; border: 0; padding: 6px 14px; border-radius: 4px; font-size: 13px; text-decoration: none; cursor: pointer; }
-@media print { html, body { background: #fff; } .page { margin: 0; } .toolbar { display: none; } }
+.notice { flex-basis: 100%; text-align: center; color: #fff; font-size: 13px; }
+@media screen {
+  table.pt > tfoot { display: none; }
+  .doc { width: 210mm; margin: 0 auto 8mm; padding: 12mm 14.5mm 24mm; position: relative; }
+  .footer { position: absolute; left: 14.5mm; right: 14.5mm; bottom: 10mm; }
+}
+@media print {
+  html, body { background: #fff; }
+  .doc { width: auto; margin: 0; padding: 0; }
+  {% if pdf %}.footer { position: fixed; left: 0; right: 0; bottom: -14mm; }{% else %}.footer { display: none; }
+  table.pt { width: 100%; border-collapse: collapse; }
+  table.pt > tbody > tr > td, table.pt > tfoot > tr > td { padding: 0; }
+  table.pt > tfoot { display: table-footer-group; }
+  table.pt > tfoot td { height: 12mm; vertical-align: bottom; }
+  table.pt .pfoot { border-top: 1px solid var(--navy); padding-top: 1.6mm; display: flex; justify-content: space-between; gap: 6mm; color: var(--grey); font-size: .95em; line-height: 1.3; }
+  table.pt .pfoot .mid { text-align: center; }
+  table.pt .pfoot .end { text-align: right; }{% endif %}
+  .toolbar { display: none; }
+}
 </style>
 </head>
 <body>
@@ -71,11 +100,13 @@ table.terms td.label { width: 36mm; color: var(--label); font-weight: 700; }
   <a href="{% url 'quotation_edit' quotation.pk %}">Edit</a>
   <a href="{% url 'quotation_detail' quotation.pk %}">Quotation Details</a>
   <a href="{% url 'quotation_list' %}">All Quotations</a>
+  {% if auto_print %}<div class="notice">PDF engine is not installed on this computer. In the print window that opens, choose “Save as PDF”.</div>{% endif %}
 </div>
 {% endif %}
 
-{% with footer_phone=settings_obj.display_phone footer_email=settings_obj.display_email %}
-<div class="page first{% if flow %} flow{% endif %}">
+<div class="doc" id="doc">
+{% if not pdf %}<table class="pt"><tbody><tr><td>{% endif %}<div id="flow">
+<section id="items-section">
   <div class="header">
     <div class="brand">
       {% if logo_uri %}<img src="{{ logo_uri }}" alt="">{% endif %}
@@ -87,7 +118,8 @@ table.terms td.label { width: 36mm; color: var(--label); font-weight: 700; }
     <div class="docmeta">
       <div class="title">QUOTATION</div>
       <div>Quotation No.: {{ quotation.number }}{% if rev.version > 1 %} (v{{ rev.version }}){% endif %}</div>
-      <div>Date: {{ rev.date|date:"d F Y" }}</div>
+      <div>Date: {{ created_date|date:"d F Y" }}</div>
+      {% if updated_date %}<div>Updated: {{ updated_date|date:"d F Y" }}</div>{% endif %}
     </div>
   </div>
 
@@ -95,15 +127,18 @@ table.terms td.label { width: 36mm; color: var(--label); font-weight: 700; }
     <div class="panel">
       <div class="lbl">Quotation To</div>
       <div class="big">{{ quotation.customer_name }}</div>
+      {% if quotation.contact_name %}<div>{{ quotation.contact_name }}{% if quotation.contact_designation %}, {{ quotation.contact_designation }}{% endif %}</div>{% endif %}
       {% if quotation.phone %}<div>Phone: {{ quotation.phone }}</div>{% endif %}
+      {% if quotation.address %}<div>{{ quotation.address|linebreaksbr }}</div>{% endif %}
     </div>
     <div class="panel">
       <div class="lbl">Supplier</div>
       <div class="big">{{ settings_obj.display_name }}</div>
-      {% if settings_obj.display_tagline %}<div>{{ settings_obj.display_tagline }}</div>{% endif %}
       {% if settings_obj.address %}<div>{{ settings_obj.address|linebreaksbr }}</div>{% endif %}
       {% if settings_obj.display_phone %}<div>Phone: {{ settings_obj.display_phone }}</div>{% endif %}
       {% if settings_obj.display_email %}<div>Email: {{ settings_obj.display_email }}</div>{% endif %}
+      {% if created_by_name %}<div class="small">Created by: {{ created_by_name }}</div>{% endif %}
+      {% if updated_by_name %}<div class="small">Updated by: {{ updated_by_name }}</div>{% endif %}
     </div>
   </div>
 
@@ -112,7 +147,11 @@ table.terms td.label { width: 36mm; color: var(--label); font-weight: 700; }
 
   <table class="items">
     <thead>
-      <tr><th>Item / Description</th><th>Product Specification</th><th class="c">Qty</th><th class="c">Unit Price</th><th class="c">Amount</th></tr>
+      <tr>
+        <th>Item / Description</th><th>Product Specification</th><th class="c">Qty</th><th class="c">Unit Price</th><th class="c">Amount</th>
+        {% if calc.show_vat %}<th class="c">VAT ({{ calc.vat_rate|percent }})</th>{% endif %}
+        {% if calc.show_tax %}<th class="c">Tax ({{ calc.tax_rate|percent }})</th>{% endif %}
+      </tr>
     </thead>
     <tbody>
       {% for row in rows %}
@@ -125,68 +164,158 @@ table.terms td.label { width: 36mm; color: var(--label); font-weight: 700; }
           <td class="c">{{ line.qty|qty }} Pcs</td>
           <td class="num">{{ line.unit|taka }}</td>
           <td class="num">{{ line.amount|taka }}</td>
+          {% if calc.show_vat %}<td class="num">{{ line.vat|taka }}</td>{% endif %}
+          {% if calc.show_tax %}<td class="num">{{ line.tax|taka }}</td>{% endif %}
         </tr>
         {% endfor %}
       {% endfor %}
+      {% if calc.ready %}
+      <tr class="sum">
+        <td colspan="4">Total Deal Value</td>
+        <td class="num">{{ calc.subtotal|taka }}</td>
+        {% if calc.show_vat %}<td class="num">{{ calc.vat|taka }}</td>{% endif %}
+        {% if calc.show_tax %}<td class="num">{{ calc.tax|taka }}</td>{% endif %}
+      </tr>
+      {% if extra_columns %}
+      <tr class="sum">
+        <td colspan="4">Total Quotation Value (with {% if calc.show_vat and calc.show_tax %}VAT &amp; Tax{% elif calc.show_vat %}VAT{% else %}Tax{% endif %})</td>
+        <td class="num" colspan="{{ value_span }}">{{ calc.total|taka }}</td>
+      </tr>
+      {% endif %}
+      {% endif %}
     </tbody>
   </table>
 
+  {% if calc.ready and show_advance %}
   <table class="totals">
-    {% if rev.total_ready %}
-    <tr class="main"><td>Total Quotation Value</td><td class="val">{{ rev.total|taka }}</td></tr>
+    <tr class="main"><td>Total Quotation Value</td><td class="val">{{ calc.total|taka }}</td></tr>
     <tr><td>{{ rev.advance_percent|percent }} Advance — Payable upon order confirmation</td><td class="val">{{ rev.advance|taka }}</td></tr>
     <tr><td>{{ rev.balance_percent|percent }} Balance — Payable upon delivery</td><td class="val">{{ rev.balance|taka }}</td></tr>
-    {% elif options %}
-      {% for opt in options.options %}
-      <tr class="main"><td>Total Quotation Value — {{ opt.qty|qty }} Pcs option</td><td class="val">{{ opt.total|taka }}</td></tr>
-      <tr><td>{{ rev.advance_percent|percent }} Advance — Payable upon order confirmation</td><td class="val">{{ opt.advance|taka }}</td></tr>
-      <tr><td>{{ rev.balance_percent|percent }} Balance — Payable upon delivery</td><td class="val">{{ opt.balance|taka }}</td></tr>
-      {% endfor %}
-    {% else %}
-    {% if fixed_subtotal %}<tr class="main"><td>Subtotal (fixed quantity items)</td><td class="val">{{ fixed_subtotal|taka }}</td></tr>{% endif %}
-    <tr class="note"><td colspan="2">Total will be confirmed once the quantity is selected for each price option.</td></tr>
-    {% endif %}
   </table>
+  {% elif options %}
+  <table class="totals">
+    {% for opt in options.options %}
+    <tr class="main"><td>Total Quotation Value — {{ opt.qty|qty }} Pcs option</td><td class="val">{{ opt.total|taka }}</td></tr>
+    {% if show_advance %}
+    <tr><td>{{ rev.advance_percent|percent }} Advance — Payable upon order confirmation</td><td class="val">{{ opt.advance|taka }}</td></tr>
+    <tr><td>{{ rev.balance_percent|percent }} Balance — Payable upon delivery</td><td class="val">{{ opt.balance|taka }}</td></tr>
+    {% endif %}
+    {% endfor %}
+  </table>
+  {% elif not calc.ready %}
+  <table class="totals">
+    <tr class="note"><td colspan="2">Total will be confirmed once the quantity is selected for each price option.</td></tr>
+  </table>
+  {% endif %}
 
-  <div class="footer">
-    <div>{{ footer_phone }}</div>
-    <div class="mid">{{ footer_email }}</div>
-    <div class="end">{{ settings_obj.address }}</div>
-  </div>
-</div>
+  {% if note_text %}<div class="qnote"><b>Quotation Note:</b> {{ note_text|linebreaksbr }}</div>{% endif %}
+</section>
 
-<div class="page">
+{% if terms %}
+<section class="terms-section">
   <h2 class="terms-title">Commercial Terms &amp; Conditions</h2>
   <table class="terms">
     {% for t in terms %}
     <tr><td class="label">{{ t.label }}</td><td>{{ t.text|linebreaksbr }}</td></tr>
     {% endfor %}
   </table>
-  {% if closing_text %}<p class="closing">{{ closing_text|linebreaksbr }}</p>{% endif %}
+</section>
+{% endif %}
+{% if banks %}
+<section class="bank-section">
+  <h3 class="sub">Bank Account Details</h3>
+  <table class="bank">
+    <thead><tr><th>Bank</th><th>Account Name</th><th>Account No.</th><th>Branch</th><th>Routing</th></tr></thead>
+    {% for b in banks %}
+    <tr><td>{{ b.bank_name }}</td><td>{{ b.account_name }}</td><td>{{ b.account_number }}</td><td>{{ b.branch }}</td><td>{{ b.routing_number }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endif %}
+{% if closing_text %}<p class="closing">{{ closing_text|linebreaksbr }}</p>{% endif %}
 
-  <div class="sign-row">
-    <div class="sign">
-      <div class="for">For {{ settings_obj.display_name }}</div>
-      <div class="art">
-        {% if signature_uri %}<img src="{{ signature_uri }}" alt="" {% if preview %}data-drag="signature" data-x="{{ rev.signature_x|stringformat:"f" }}" data-y="{{ rev.signature_y|stringformat:"f" }}" {% endif %}style="max-width:{{ sig_w }}mm;max-height:{{ sig_h }}mm;transform:translate({{ rev.signature_x|stringformat:"f" }}mm,{{ rev.signature_y|stringformat:"f" }}mm)">{% endif %}
-        {% if seal_uri %}<img src="{{ seal_uri }}" alt="" {% if preview %}data-drag="seal" data-x="{{ rev.seal_x|stringformat:"f" }}" data-y="{{ rev.seal_y|stringformat:"f" }}" {% endif %}style="max-width:{{ seal_w }}mm;max-height:{{ seal_h }}mm;transform:translate({{ rev.seal_x|stringformat:"f" }}mm,{{ rev.seal_y|stringformat:"f" }}mm)">{% endif %}
-      </div>
-      <div class="line">Authorized Signatory</div>
+<div id="sig-wrap" class="sig-wrap">
+<div id="sig-spacer" style="height: {{ spacer_px }}px"></div>
+<div id="sig-block" class="sign-row">
+  <div class="sign">
+    <div class="for">For {{ settings_obj.display_name }}</div>
+    <div class="art">
+      {% if signature_uri %}<img src="{{ signature_uri }}" alt="" {% if preview %}data-drag="signature" data-x="{{ rev.signature_x|stringformat:"f" }}" data-y="{{ rev.signature_y|stringformat:"f" }}" {% endif %}style="max-width:{{ sig_w }}mm;max-height:{{ sig_h }}mm;transform:translate({{ rev.signature_x|stringformat:"f" }}mm,{{ rev.signature_y|stringformat:"f" }}mm)">{% endif %}
+      {% if seal_uri %}<img src="{{ seal_uri }}" alt="" {% if preview %}data-drag="seal" data-x="{{ rev.seal_x|stringformat:"f" }}" data-y="{{ rev.seal_y|stringformat:"f" }}" {% endif %}style="max-width:{{ seal_w }}mm;max-height:{{ seal_h }}mm;transform:translate({{ rev.seal_x|stringformat:"f" }}mm,{{ rev.seal_y|stringformat:"f" }}mm)">{% endif %}
     </div>
-    <div class="sign">
-      <div class="for">Accepted for {{ quotation.customer_name }}</div>
-      <div class="art"></div>
-      <div class="line">Name, Signature &amp; Company Seal</div>
-    </div>
+    <div class="line">Authorized Signatory</div>
   </div>
-
-  <div class="footer">
-    <div>{{ footer_phone }}</div>
-    <div class="mid">{{ footer_email }}</div>
-    <div class="end">{{ settings_obj.address }}</div>
+  <div class="sign">
+    <div class="for">Accepted for {{ quotation.customer_name }}</div>
+    <div class="art"></div>
+    <div class="line">Name, Signature &amp; Company Seal</div>
   </div>
 </div>
-{% endwith %}
+</div>
+</div>
+{% if not pdf %}</td></tr></tbody><tfoot><tr><td><div class="pfoot"><div>{{ settings_obj.display_phone }}</div><div class="mid">{{ settings_obj.display_email }}</div><div class="end">{{ footer_address }}</div></div></td></tr></tfoot></table>{% endif %}
+
+<div class="footer">
+  <div>{{ settings_obj.display_phone }}</div>
+  <div class="mid">{{ settings_obj.display_email }}</div>
+  <div class="end">{{ settings_obj.address }}</div>
+</div>
+</div>
+
+{% if not pdf %}
+<script>
+(function () {
+  /* Pins the signature/seal block to the bottom of the LAST page.
+     Simulates how the browser paginates (A4, 261mm usable height, rows/blocks
+     that do not fit move to the next page) and sets a spacer so the block ends
+     just above the footer of that page - whether the quotation is 1 or many pages. */
+  var MM = 96 / 25.4, PAGE = 261 * MM, GAP = 5 * MM;
+  var flow = document.getElementById("flow");
+  var wrap = document.getElementById("sig-wrap");
+  var spacer = document.getElementById("sig-spacer");
+  if (!flow || !wrap || !spacer) return;
+  function topOf(el) { return el.getBoundingClientRect().top - flow.getBoundingClientRect().top; }
+  function layout() {
+    spacer.style.height = "0px";
+    var thead = flow.querySelector("table.items thead");
+    var theadH = thead ? thead.getBoundingClientRect().height : 0;
+    var els = flow.querySelectorAll(".header, .panels, table.items tbody tr, table.totals, .qnote, h2.terms-title, table.terms tr, .bank-section");
+    var shift = 0, i, el, t, h, end, push, nxt, row;
+    for (i = 0; i < els.length; i++) {
+      el = els[i];
+      t = topOf(el) + shift;
+      h = el.getBoundingClientRect().height;
+      if (el.matches("h2.terms-title")) {          /* heading must stay with the first row */
+        nxt = el.nextElementSibling; row = nxt && nxt.querySelector("tr");
+        if (row) h = row.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
+      }
+      if (h >= PAGE) continue;
+      end = (Math.floor((t + 0.5) / PAGE) + 1) * PAGE;
+      if (t + h > end + 0.5) {
+        push = end - t; shift += push;
+        if (el.matches("table.items tbody tr")) shift += theadH;   /* repeated table header */
+      }
+    }
+    var wh = wrap.getBoundingClientRect().height;
+    var wt = topOf(wrap) + shift;
+    var pos = wt - Math.floor((wt + 0.5) / PAGE) * PAGE;
+    var h2;
+    if (pos + wh <= PAGE) h2 = Math.max(0, PAGE - GAP - wh - pos);   /* fits on this page: sink to bottom */
+    else h2 = Math.max(0, PAGE - GAP - wh);                          /* moves to next page: bottom of that page */
+    spacer.style.height = h2 + "px";
+  }
+  window.addEventListener("load", layout);
+  window.addEventListener("beforeprint", layout);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
+  if (document.readyState === "complete") layout();
+})();
+</script>
+{% endif %}
+{% if auto_print %}
+<script>
+window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 500); });
+</script>
+{% endif %}
 {% if preview %}
 <script>
 (function () {

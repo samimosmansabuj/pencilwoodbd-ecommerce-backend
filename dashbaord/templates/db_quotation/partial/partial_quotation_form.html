@@ -27,8 +27,10 @@
           <div class="row g-3">
             <div class="col-md-6"><label class="form-label">Customer / Company</label><input class="form-control" name="customer_name" id="f-customer" required></div>
             <div class="col-md-6"><label class="form-label">Phone</label><input class="form-control" name="phone" id="f-phone"></div>
-            <div class="col-md-6"><label class="form-label">Date</label><input type="date" class="form-control" name="date" id="f-date"></div>
-            <div class="col-md-6"><label class="form-label">Validity (days)</label><input type="number" min="1" class="form-control" name="validity_days" id="f-validity"></div>
+            <div class="col-md-6"><label class="form-label">Contact person (optional)</label><input class="form-control" name="contact_name" id="f-contact"></div>
+            <div class="col-md-6"><label class="form-label">Designation (optional)</label><input class="form-control" name="contact_designation" id="f-designation"></div>
+            <div class="col-md-8"><label class="form-label">Address</label><textarea class="form-control" rows="2" name="address" id="f-address"></textarea></div>
+            <div class="col-md-4"><label class="form-label">Validity (days)</label><input type="number" min="1" class="form-control" name="validity_days" id="f-validity"></div>
             <div class="col-12"><label class="form-label">Greeting</label><input class="form-control" name="greeting" id="f-greeting"></div>
             <div class="col-12"><label class="form-label">Intro</label><textarea class="form-control" rows="2" name="intro" id="f-intro"></textarea></div>
           </div>
@@ -65,9 +67,21 @@
         </div></div>
 
         <div class="card"><div class="card-body">
+          <h5>VAT &amp; Tax</h5>
           <div class="row g-3">
-            <div class="col-md-3"><label class="form-label">Advance %</label><input type="number" min="0" max="100" step="0.01" class="form-control" name="advance_percent" id="f-advance"></div>
-            <div class="col-md-9"></div>
+            <div class="col-md-6">
+              <div class="form-check mb-1"><input class="form-check-input" type="checkbox" name="vat_enabled" id="f-vat-on"><label class="form-check-label" for="f-vat-on">Add VAT column</label></div>
+              <div class="input-group"><input type="number" min="0" max="100" step="0.01" class="form-control" name="vat_percent" id="f-vat"><span class="input-group-text">%</span></div>
+            </div>
+            <div class="col-md-6">
+              <div class="form-check mb-1"><input class="form-check-input" type="checkbox" name="tax_enabled" id="f-tax-on"><label class="form-check-label" for="f-tax-on">Add Tax column</label></div>
+              <div class="input-group"><input type="number" min="0" max="100" step="0.01" class="form-control" name="tax_percent" id="f-tax"><span class="input-group-text">%</span></div>
+            </div>
+          </div>
+        </div></div>
+
+        <div class="card"><div class="card-body">
+          <div class="row g-3">
             <div class="col-md-5"><label class="form-label">Signature</label>
               <select class="form-select" name="signature" id="f-signature"><option value="">None</option>{% for a in signatures %}<option value="{{ a.pk }}">{{ a.name }}</option>{% endfor %}</select></div>
             <div class="col-md-3"><label class="form-label">Size %</label><input type="number" min="30" max="300" class="form-control" name="signature_scale" id="f-signature-scale"></div>
@@ -81,9 +95,26 @@
         </div></div>
 
         <div class="card"><div class="card-body">
-          <h5>Commercial Terms</h5>
-          <div id="terms-box" class="row g-3"></div>
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5 class="mb-0">Terms &amp; Conditions</h5>
+            <a href="{% url 'quotation_settings' %}" target="_blank">Manage list</a>
+          </div>
+          <div id="terms-box"></div>
+          <input type="hidden" name="term_count" id="term-count" value="0">
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="add-term">+ Add custom condition</button>
+          <div class="row g-3 mt-1">
+            <div class="col-md-3" id="advance-wrap"><label class="form-label">Advance %</label><input type="number" min="0" max="100" step="0.01" class="form-control" name="advance_percent" id="f-advance"></div>
+          </div>
+          <div class="mt-3"><label class="form-label">Quotation Note</label><textarea class="form-control" rows="2" name="note" id="f-note"></textarea></div>
           <div class="mt-3"><label class="form-label">Closing line</label><textarea class="form-control" rows="2" name="closing" id="f-closing"></textarea></div>
+        </div></div>
+
+        <div class="card"><div class="card-body">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5 class="mb-0">Bank Accounts</h5>
+            <a href="{% url 'quotation_settings' %}" target="_blank">Manage list</a>
+          </div>
+          <div id="bank-box"></div>
         </div></div>
       </div>
 
@@ -118,7 +149,14 @@
 
   $("f-customer").value = init.customer_name || "";
   $("f-phone").value = init.phone || "";
-  $("f-date").value = init.date;
+  $("f-contact").value = init.contact_name || "";
+  $("f-designation").value = init.contact_designation || "";
+  $("f-address").value = init.address || "";
+  $("f-note").value = init.note || "";
+  $("f-vat-on").checked = !!init.vat_enabled;
+  $("f-vat").value = init.vat_percent;
+  $("f-tax-on").checked = !!init.tax_enabled;
+  $("f-tax").value = init.tax_percent;
   $("f-validity").value = init.validity_days;
   $("f-greeting").value = init.greeting || "";
   $("f-intro").value = init.intro || "";
@@ -133,19 +171,81 @@
   let greetingAuto = !IS_EDIT, introAuto = !IS_EDIT;
   $("f-greeting").addEventListener("input", function () { greetingAuto = false; });
   $("f-intro").addEventListener("input", function () { introAuto = false; });
-  $("f-customer").addEventListener("input", function () {
-    const name = this.value.trim();
-    if (greetingAuto) $("f-greeting").value = name ? "Dear " + name + " Team," : "Dear Procurement Team,";
+  function autoText() {
+    const name = $("f-customer").value.trim();
+    const contact = $("f-contact").value.trim();
+    if (greetingAuto) $("f-greeting").value = contact ? "Dear " + contact + "," : (name ? "Dear " + name + " Team," : "Dear Procurement Team,");
     if (introAuto) $("f-intro").value = "Thank you for the opportunity to submit our quotation. We are pleased to offer the following customized products for " + (name || "your company") + ":";
+  }
+  $("f-customer").addEventListener("input", autoText);
+  $("f-contact").addEventListener("input", autoText);
+
+  const library = {{ term_library_json|safe }};
+  const bankLibrary = {{ bank_library_json|safe }};
+  const termsBox = $("terms-box");
+
+  function termRow(t, custom) {
+    const div = document.createElement("div");
+    div.className = "border rounded p-2 mb-2 term-row";
+    div.dataset.custom = custom ? "1" : "";
+    div.innerHTML = '<div class="d-flex gap-2 align-items-start"><input type="checkbox" class="form-check-input mt-2 term-inc"' + (t.include ? " checked" : "") + '>' +
+      '<div class="flex-grow-1"><input class="form-control mb-1 term-label" value="' + esc(t.label) + '"><textarea class="form-control term-text" rows="2">' + esc(t.text) + '</textarea>' +
+      '<div class="form-check mt-1"><input class="form-check-input term-adv" type="checkbox" value="1"' + (t.show_advance ? " checked" : "") + '><label class="form-check-label small">Payment condition (shows advance &amp; balance)</label></div></div>' +
+      (custom ? '<button type="button" class="btn btn-sm btn-outline-danger term-del">×</button>' : "") + "</div>";
+    return div;
+  }
+
+  const included = init.terms || [];
+  library.forEach(function (t) {
+    const inc = included.find((x) => x.label === t.label);
+    termsBox.appendChild(termRow({ label: t.label, text: inc ? inc.text : t.text, show_advance: inc ? (inc.show_advance === undefined ? inc.label === "Payment Terms" : inc.show_advance) : t.show_advance, include: !!inc }, false));
+  });
+  included.filter((x) => !library.some((t) => t.label === x.label)).forEach(function (x) {
+    termsBox.appendChild(termRow({ label: x.label, text: x.text, show_advance: !!x.show_advance, include: true }, true));
   });
 
-  const termsBox = $("terms-box");
-  (init.terms || []).forEach(function (t, i) {
-    const col = document.createElement("div");
-    col.className = "col-md-6";
-    col.innerHTML = '<label class="form-label">' + esc(t.label) + '</label><textarea class="form-control" rows="2" name="term_' + i + '" id="term-' + i + '">' + esc(t.text) + "</textarea>";
-    termsBox.appendChild(col);
+  function numberTerms() {
+    let k = 0, anyAdvance = false;
+    termsBox.querySelectorAll(".term-row").forEach(function (row) {
+      const inc = row.querySelector(".term-inc").checked;
+      const label = row.querySelector(".term-label"), text = row.querySelector(".term-text"), adv = row.querySelector(".term-adv");
+      if (inc) {
+        label.name = "term_label_" + k;
+        text.name = "term_text_" + k;
+        adv.name = "term_adv_" + k;
+        if (adv.checked) anyAdvance = true;
+        k++;
+      } else {
+        label.removeAttribute("name");
+        text.removeAttribute("name");
+        adv.removeAttribute("name");
+      }
+    });
+    $("term-count").value = k;
+    $("advance-wrap").classList.toggle("d-none", !anyAdvance);
+  }
+
+  $("add-term").addEventListener("click", function () {
+    termsBox.appendChild(termRow({ label: "", text: "", show_advance: false, include: true }, true));
+    numberTerms();
   });
+  termsBox.addEventListener("click", function (e) {
+    if (e.target.classList.contains("term-del")) {
+      e.target.closest(".term-row").remove();
+      numberTerms();
+      schedulePreview();
+    }
+  });
+  termsBox.addEventListener("change", numberTerms);
+  termsBox.addEventListener("input", numberTerms);
+
+  const bankBox = $("bank-box");
+  const pickedBanks = (init.bank_accounts || []).map(String);
+  bankBox.innerHTML = bankLibrary.map(function (b) {
+    return '<div class="form-check"><input class="form-check-input" type="checkbox" name="bank_accounts" value="' + b.id + '" id="bank-' + b.id + '"' + (pickedBanks.includes(String(b.id)) ? " checked" : "") +
+      '><label class="form-check-label" for="bank-' + b.id + '">' + esc(b.bank_name) + " — " + esc(b.account_name) + " (" + esc(b.account_number) + ")</label></div>";
+  }).join("") || '<div class="text-muted">No bank accounts added yet.</div>';
+
   const blank = () => ({ name: "", spec: "", mode: "fixed", qty: 1, unit_price: "0", slabs: [], product_id: null, variant_id: null });
   const items = (init.items || []).map((it) => Object.assign(blank(), it));
   let draft = blank();
@@ -281,6 +381,7 @@
 
   function loadPreview() {
     syncItems();
+    numberTerms();
     const body = new FormData($("qtn-form"));
     body.append("_preview_ts", Date.now());
     fetch(PREVIEW_URL, { method: "POST", body: body, headers: { "X-CSRFToken": body.get("csrfmiddlewaretoken") } })
@@ -324,8 +425,10 @@
       return;
     }
     syncItems();
+    numberTerms();
   });
 
+  numberTerms();
   renderDraft();
   renderTable();
 })();

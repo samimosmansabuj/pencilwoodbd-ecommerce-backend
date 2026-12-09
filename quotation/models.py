@@ -27,6 +27,8 @@ class QuotationSettings(models.Model):
     thead_text_color = models.CharField(max_length=7, default="#ffffff")
     font_family = models.CharField(max_length=10, choices=QUOTATION_FONT_FAMILY.choices, default=QUOTATION_FONT_FAMILY.SERIF)
     font_size = models.PositiveSmallIntegerField(default=10)
+    default_vat_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("5"))
+    default_tax_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("5"))
 
     @classmethod
     def get(cls):
@@ -78,6 +80,35 @@ class QuotationSettings(models.Model):
         return "Quotation settings"
 
 
+class QuotationTerm(models.Model):
+    label = models.CharField(max_length=100)
+    text = models.TextField()
+    show_advance = models.BooleanField(default=False)
+    is_default = models.BooleanField(default=True)
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+
+    def __str__(self):
+        return self.label
+
+
+class BankAccount(models.Model):
+    bank_name = models.CharField(max_length=150)
+    account_name = models.CharField(max_length=150)
+    account_number = models.CharField(max_length=60)
+    branch = models.CharField(max_length=150, blank=True)
+    routing_number = models.CharField(max_length=40, blank=True)
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+
+    def __str__(self):
+        return f"{self.bank_name} - {self.account_number}"
+
+
 class QuotationAsset(models.Model):
     kind = models.CharField(max_length=10, choices=QUOTATION_ASSET_KIND.choices)
     name = models.CharField(max_length=100)
@@ -96,7 +127,10 @@ class Quotation(models.Model):
     order_request = models.ForeignKey("order.OrderRequest", on_delete=models.SET_NULL, null=True, blank=True, related_name="quotations")
     customer = models.ForeignKey("authentication.Customer", on_delete=models.SET_NULL, null=True, blank=True, related_name="quotations")
     customer_name = models.CharField(max_length=255)
+    contact_name = models.CharField(max_length=150, blank=True)
+    contact_designation = models.CharField(max_length=150, blank=True)
     phone = models.CharField(max_length=30, blank=True)
+    address = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=QUOTATION_STATUS.choices, default=QUOTATION_STATUS.SENT)
     converted_order = models.ForeignKey("order.Order", on_delete=models.SET_NULL, null=True, blank=True, related_name="quotations")
     next_follow_up = models.DateField(null=True, blank=True)
@@ -150,6 +184,13 @@ class QuotationRevision(models.Model):
     validity_days = models.PositiveIntegerField(default=30)
     terms = models.JSONField(default=list)
     closing = models.TextField(blank=True)
+    note = models.TextField(blank=True)
+    vat_enabled = models.BooleanField(default=False)
+    vat_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("5"))
+    tax_enabled = models.BooleanField(default=False)
+    tax_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("5"))
+    bank_accounts = models.JSONField(default=list, blank=True)
+    updated_on = models.DateField(null=True, blank=True)
     signature = models.ForeignKey(QuotationAsset, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     seal = models.ForeignKey(QuotationAsset, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     signature_scale = models.PositiveIntegerField(default=100)
@@ -170,6 +211,10 @@ class QuotationRevision(models.Model):
     @property
     def expiry_date(self):
         return self.date + timedelta(days=self.validity_days)
+
+    @property
+    def show_advance(self):
+        return any(t.get("show_advance", t.get("label") == "Payment Terms") for t in self.terms)
 
     @property
     def advance(self):
