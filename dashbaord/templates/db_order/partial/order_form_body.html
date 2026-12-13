@@ -73,7 +73,7 @@
                         <div class="col-md-6">
                             <label class="form-label">Company (Optional)</label>
                             <input type="text" class="form-control" name="company" placeholder="Enter Company Name"
-                                value="{% if order %}{{ order.customer.company|default:'' }}{% endif %}">
+                                value="{% if order %}{{ order.display_company|default:'' }}{% endif %}">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Name</label>
@@ -84,7 +84,7 @@
                         <div class="col-md-4">
                             <label class="form-label">Email</label>
                             <input type="email" class="form-control" name="email" placeholder="Enter email address"
-                                value="{% if order %}{{ order.customer.email|default:'' }}{% endif %}">
+                                value="{% if order %}{{ order.display_email|default:'' }}{% endif %}">
                         </div>
                         <div class="col-md-4">
                             <label class="form-label">Phone number {% if order %}{% courier_badge order.customer.phone %}{% endif %}</label>
@@ -95,7 +95,7 @@
                             <label class="form-label">Second phone number (Optional)</label>
                             <input type="text" class="form-control" name="second_phone"
                                 placeholder="Second Phone Number"
-                                value="{% if order %}{{ order.customer.second_phone|default:'' }}{% endif %}">
+                                value="{% if order %}{{ order.display_second_phone|default:'' }}{% endif %}">
                         </div>
 
                         <div class="col-md-6">

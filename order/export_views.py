@@ -227,7 +227,7 @@ class OrderExportCSVView(LoginRequiredMixin, View):
             customer   = order.customer
             cust_name  = order.display_customer_name
             cust_phone = customer.phone if customer else ""
-            cust_email = (customer.email if hasattr(customer, "email") else "") if customer else ""
+            cust_email = order.display_email
 
             # Product Items Total Cost = sum of all item (price × qty)
             item_total = sum((item.discount_price or 0) * item.quantity for item in items)
@@ -485,7 +485,7 @@ class OrderShortDetailView(LoginRequiredMixin, View):
                 # customer
                 "customer_name":    order.display_customer_name,
                 "customer_phone":   customer.phone if customer else "",
-                "customer_email":   (customer.email if hasattr(customer, "email") else "") if customer else "",
+                "customer_email":   order.display_email,
                 # address
                 "shipping_address": order.shipping_address or "",
                 "district":         order.district or "",

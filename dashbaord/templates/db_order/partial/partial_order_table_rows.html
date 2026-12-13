@@ -115,7 +115,7 @@
                                         title="Customized order"></i>
                                     {% endif %}
                                 </div>
-                                {% if order.customer.company %}<p class="mb-0 small fw-normal customer-name">({{ order.customer.company }})</p>{% endif %}                            </div>
+                                {% if order.display_company %}<p class="mb-0 small fw-normal customer-name">({{ order.display_company }})</p>{% endif %}                            </div>
                         </a>
                         <script>
                             function copyCustomerName(name, element) {

@@ -31,7 +31,7 @@ def order_otp_gate(request, phone, source, success_key="status", landing_code=No
         if otp and not otp.is_expired() and not otp.is_locked:
             if otp.otp == code:
                 record_otp_input(norm, code, True)
-                otp.delete()  
+                request._order_otp = otp
                 return None
             otp.register_failed_attempt()
         record_otp_input(norm, code, False)
@@ -39,3 +39,10 @@ def order_otp_gate(request, phone, source, success_key="status", landing_code=No
         {success_key: False, "otp_required": True, "order_otp": True, "phone": norm, "message": "Please Verify Your OTP First."},
         status=status.HTTP_403_FORBIDDEN,
     )
+
+
+def order_otp_consume(request):
+    otp = getattr(request, "_order_otp", None)
+    if otp is not None:
+        otp.delete()
+        request._order_otp = None

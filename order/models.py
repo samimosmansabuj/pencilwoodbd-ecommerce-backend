@@ -51,6 +51,9 @@ class Order(models.Model):
     customer = models.ForeignKey(Customer, on_delete=models.SET_NULL, related_name='orders', null=True, blank=True)
     customer_name = models.CharField(max_length=100, blank=True, default="")
     whatsapp = models.CharField(max_length=20, blank=True, default="")
+    customer_company = models.CharField(max_length=255, blank=True, default="")
+    customer_second_phone = models.CharField(max_length=20, blank=True, default="")
+    customer_email = models.EmailField(max_length=200, blank=True, default="")
 
     shipping_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     tax_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
@@ -165,6 +168,24 @@ class Order(models.Model):
     @property
     def display_whatsapp(self):
         return self.whatsapp or (self.customer.whatsapp if self.customer else "") or ""
+
+    @property
+    def display_company(self):
+        if self.customer_name or not self.customer:
+            return self.customer_company or ""
+        return self.customer.company or ""
+
+    @property
+    def display_second_phone(self):
+        if self.customer_name or not self.customer:
+            return self.customer_second_phone or ""
+        return self.customer.second_phone or ""
+
+    @property
+    def display_email(self):
+        if self.customer_name or not self.customer:
+            return self.customer_email or ""
+        return self.customer.email or ""
 
     @property
     def has_customization(self):
@@ -368,6 +389,10 @@ class Review(models.Model):
 
 class OrderRequest(models.Model):
     customer = models.ForeignKey(Customer, on_delete=models.SET_NULL, related_name="order_requests", null=True, blank=True)
+    customer_name = models.CharField(max_length=100, blank=True, default="")
+    customer_company = models.CharField(max_length=255, blank=True, default="")
+    customer_second_phone = models.CharField(max_length=20, blank=True, default="")
+    customer_email = models.EmailField(max_length=200, blank=True, default="")
 
     shipping_address = models.CharField(max_length=255)
     district = models.CharField(max_length=100, blank=True, null=True)
@@ -405,6 +430,28 @@ class OrderRequest(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+
+    @property
+    def display_customer_name(self):
+        return self.customer_name or (self.customer.name if self.customer else "") or ""
+
+    @property
+    def display_company(self):
+        if self.customer_name or not self.customer:
+            return self.customer_company or ""
+        return self.customer.company or ""
+
+    @property
+    def display_second_phone(self):
+        if self.customer_name or not self.customer:
+            return self.customer_second_phone or ""
+        return self.customer.second_phone or ""
+
+    @property
+    def display_email(self):
+        if self.customer_name or not self.customer:
+            return self.customer_email or ""
+        return self.customer.email or ""
 
     @property
     def get_items_total(self):

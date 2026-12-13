@@ -131,7 +131,7 @@
         <div class="customer">
             <div class="customer-left">
                 <p>
-                    <strong>{{ order.display_customer_name }}</strong>{% if order.customer.company %} ( <span>{{ order.customer.company }}</span> ){% endif %}
+                    <strong>{{ order.display_customer_name }}</strong>{% if order.display_company %} ( <span>{{ order.display_company }}</span> ){% endif %}
                 </p>
                 <p><i class="fa fa-phone" style="color: black; font-size: 13px;"></i> {{ order.customer.phone }}</p>
             </div>

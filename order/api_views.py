@@ -19,7 +19,7 @@ from pencilwoodbd.choices import PRODUCT_GIFT_TYPE, PAYMENT_STATUS, PAYMENT_TYPE
 from django.db import transaction
 from order.models import Order, OrderItem, Shipment, Address, Payment, PaymentMethod, OrderAttempt, OrderActivityLog
 from .utils import OrderConfirmatinoEmailSend, safe_order_bill
-from site_app.order_otp import order_otp_gate
+from site_app.order_otp import order_otp_gate, order_otp_consume
 from site_app.models import DeliveryOption, OTPVerification, WebhookLog, LandingPageProduct
 from .serializers import DeliveryOptionSerializer, ShipmentSerializer
 from product.models import Product, ProductVariant, clean_customization_note, resolve_is_customized, customization_extra
@@ -669,8 +669,6 @@ class PlaceOrderAPIView(APIView):
                 else:
                     if phone_accounts:
                         customer = phone_accounts[0]
-                        customer.name = name
-                        customer.save()
                     else:
                         customer = Customer.objects.create(phone=phone, name=name)
 
@@ -788,6 +786,7 @@ class PlaceOrderAPIView(APIView):
                         if not (oi.snapshot or {}).get("is_gift")
                     )
                     if candidate_signature == requested_signature:
+                        order_otp_consume(request)
                         return Response(
                             {
                                 "status": True,
@@ -857,6 +856,9 @@ class PlaceOrderAPIView(APIView):
                     customer=customer,
                     customer_name=str(name or "").strip()[:100],
                     whatsapp=str(request.data.get("whatsapp") or "").strip()[:20],
+                    customer_company=customer.company or "",
+                    customer_second_phone=customer.second_phone or "",
+                    customer_email=customer.email or "",
                     shipping_address=address.street_01,
                     district=address.district,
                     coupon=applied_coupon,
@@ -1079,6 +1081,7 @@ class PlaceOrderAPIView(APIView):
                 )
 
                 record_order_track(order, request)
+                order_otp_consume(request)
                 return Response({
                     "status": True,
                     "message": "Order placed successfully",
@@ -1237,17 +1240,9 @@ class OrderDetailAPIView(APIView):
                 "shipping": order.shipping_total,
                 "total": order.total_cost,
 
-                "customer_name": (
-                    customer.name
-                    if customer
-                    else ""
-                ),
+                "customer_name": order.display_customer_name,
 
-                "customer_company": (
-                    customer.company
-                    if customer and customer.company
-                    else ""
-                ),
+                "customer_company": order.display_company,
 
                 "customer_phone": (
                     customer.phone
