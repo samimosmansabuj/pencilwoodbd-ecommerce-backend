@@ -36,11 +36,7 @@ class TelegramBotService:
                 items_lines.append(f"   📝 {_html.escape(item.customization_note)}")
         items_text = "\n".join(items_lines) if items_lines else "N/A"
 
-<<<<<<< Updated upstream
         customer_name = _html.escape(order.display_customer_name or "N/A")
-=======
-        customer_name = order.display_name or "N/A"
->>>>>>> Stashed changes
         customer_phone = getattr(order.customer, "phone", None) or "N/A"
 
         phone_display = (
