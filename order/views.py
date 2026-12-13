@@ -368,6 +368,8 @@ class AddOrderView(LoginRequiredMixin, View):
                 order = Order.objects.create(
                     submit_token=submit_token,
                     customer=customer,
+                    customer_name=name[:100],
+                    whatsapp=data.get("whatsapp", "").strip()[:20],
                     shipping_address=shipping_address,
                     district=district,
                     note=note,
@@ -573,6 +575,7 @@ class OrderView(LoginRequiredMixin, View):
             orders = orders.filter(
                 Q(order_id__icontains=search)
                 | Q(customer__name__icontains=search)
+                | Q(customer_name__icontains=search)
                 | Q(customer__company__icontains=search)
                 | Q(customer__phone__icontains=search)
                 | Q(shipping_address__icontains=search)
@@ -835,6 +838,10 @@ class OrderUpdateView(LoginRequiredMixin, View):
                     customer.phone = data.get("phone", customer.phone).strip() or customer.phone
                     customer.second_phone = data.get("second_phone") or customer.second_phone
                     customer.save()
+                    order_name = data.get("name", "").strip()[:100]
+                    if order_name:
+                        order.customer_name = order_name
+                        Order.objects.filter(pk=order.pk).update(customer_name=order_name)
 
                 valid_sources = [c[0] for c in ORDER_SOURCE.choices]
                 new_source = data.get("source", order.source)
@@ -855,6 +862,7 @@ class OrderUpdateView(LoginRequiredMixin, View):
                 if new_district in valid_districts:
                     order.district = new_district
                 order.note = data.get("note", order.note)
+                order.whatsapp = data.get("whatsapp", order.whatsapp).strip()[:20]
                 order.special_instructions = data.get("special_instructions") or None
                 order.work_assign = assigned_user.username if assigned_user else None
                 order.payment_type = data.get("payment_type", order.payment_type)
@@ -2059,7 +2067,7 @@ class OrderDeliveryOptionSubmitView(LoginRequiredMixin, View):
 
     def get_order_data(self, order):
         email = (order.customer.email or order.customer.user.email if order.customer.user else None) or None
-        whatsapp = order.customer.whatsapp if order.customer.whatsapp else None
+        whatsapp = order.display_whatsapp or None
         items = order.order_items.all()
         def _line(i):
             name = i.product_name or (i.product.name if i.product else "Item")
@@ -2075,7 +2083,7 @@ class OrderDeliveryOptionSubmitView(LoginRequiredMixin, View):
         note = " | ".join(p.strip() for p in note_parts if p and p.strip())
         data = {
             "invoice": order.order_id,
-            "recipient_name": order.customer.name,
+            "recipient_name": order.display_customer_name,
             "recipient_phone": order.customer.phone,
             "recipient_address": order.shipping_address,
             "cod_amount": float(order.get_due_amount),  # total (delivery charge soho) - advance
@@ -2133,7 +2141,7 @@ class OrderDeliveryOptionSubmitView(LoginRequiredMixin, View):
         order_data = {
             "store_id": logistics_partner.store_id,
             "merchant_order_id": order.order_id,
-            "recipient_name": order.customer.name,
+            "recipient_name": order.display_customer_name,
             "recipient_phone": normalize_bd_phone(order.customer.phone),
             "recipient_address": order.shipping_address,
             "delivery_type": 48,
@@ -2405,7 +2413,7 @@ class OrderPathaoParcelSubmitView(LoginRequiredMixin, View):
                 logistics_partner = DeliveryOption.objects.get(id=data.get("logistics_partner"))
                 order = get_object_or_404(Order, pk=pk)
                 order_data = {
-                    "recipient_name": order.customer.name,
+                    "recipient_name": order.display_customer_name,
                     "recipient_phone": order.customer.phone,
                     "recipient_address": order.shipping_address,
                     "amount_to_collect": float(order.total_cost),

@@ -1,5 +1,4 @@
 import json
-import math
 import re
 from datetime import date
 
@@ -9,6 +8,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.views import View
@@ -19,10 +19,27 @@ from product.models import Product
 from . import services
 from pencilwoodbd.choices import QUOTATION_ASSET_KIND, QUOTATION_DISPLAY_STATUS, QUOTATION_FONT_FAMILY, QUOTATION_STATUS
 
-from .models import FollowUpNote, Quotation, QuotationAsset, QuotationRevision, QuotationSettings, SampleRecord
+from .models import BankAccount, FollowUpNote, Quotation, QuotationAsset, QuotationRevision, QuotationSettings, QuotationTerm, SampleRecord
 
 LOGIN_URL = "admin_login"
 FILTER_CHOICES = [("", "All")] + list(QUOTATION_DISPLAY_STATUS.choices)
+
+
+def user_name(user):
+    if not user:
+        return ""
+    full = user.get_full_name() if hasattr(user, "get_full_name") else ""
+    return full or getattr(user, "username", "") or str(user)
+
+
+def terms_json():
+    return json.dumps([{"id": t.pk, "label": t.label, "text": t.text, "show_advance": t.show_advance, "is_default": t.is_default}
+                       for t in QuotationTerm.objects.all()])
+
+
+def banks_json():
+    return json.dumps([{"id": b.pk, "bank_name": b.bank_name, "account_name": b.account_name, "account_number": b.account_number,
+                        "branch": b.branch, "routing_number": b.routing_number} for b in BankAccount.objects.all()])
 
 
 def parse_date(value):
@@ -59,12 +76,19 @@ class QuotationFormView(LoginRequiredMixin, View):
 
     def get_context(self, quotation=None, order_request=None):
         settings_obj = QuotationSettings.get()
+        services.ensure_term_library()
         if quotation:
             rev = quotation.latest
+            bank_ids = [
+                b.pk for b in BankAccount.objects.all()
+                if any(s.get("account_number") == b.account_number and s.get("bank_name") == b.bank_name for s in rev.bank_accounts)
+            ]
             initial = {
                 "customer_name": quotation.customer_name,
+                "contact_name": quotation.contact_name,
+                "contact_designation": quotation.contact_designation,
                 "phone": quotation.phone,
-                "date": timezone.localdate().isoformat(),
+                "address": quotation.address,
                 "greeting": rev.greeting,
                 "intro": rev.intro,
                 "items": rev.items,
@@ -72,6 +96,12 @@ class QuotationFormView(LoginRequiredMixin, View):
                 "validity_days": rev.validity_days,
                 "terms": rev.terms,
                 "closing": rev.closing,
+                "note": rev.note,
+                "vat_enabled": rev.vat_enabled,
+                "vat_percent": str(rev.vat_percent.normalize()),
+                "tax_enabled": rev.tax_enabled,
+                "tax_percent": str(rev.tax_percent.normalize()),
+                "bank_accounts": bank_ids,
                 "signature": rev.signature_id,
                 "seal": rev.seal_id,
                 "signature_scale": rev.signature_scale,
@@ -83,16 +113,22 @@ class QuotationFormView(LoginRequiredMixin, View):
                 "selections": rev.selections,
             }
         else:
-            base = services.prefill_from_order_request(order_request) if order_request else {"customer_name": "", "phone": "", "items": []}
+            base = services.prefill_from_order_request(order_request) if order_request else {
+                "customer_name": "", "contact_name": "", "contact_designation": "", "phone": "", "address": "", "items": []}
             initial = {
                 **base,
-                "date": timezone.localdate().isoformat(),
-                "greeting": services.default_greeting(base["customer_name"]),
+                "greeting": services.default_greeting(base["customer_name"], base.get("contact_name", "")),
                 "intro": services.default_intro(base["customer_name"] or "your company"),
                 "advance_percent": "50",
                 "validity_days": 30,
-                "terms": services.default_terms(50, 30),
+                "terms": [{"label": t.label, "text": t.text, "show_advance": t.show_advance} for t in QuotationTerm.objects.filter(is_default=True)],
                 "closing": services.DEFAULT_CLOSING,
+                "note": "",
+                "vat_enabled": False,
+                "vat_percent": str(settings_obj.default_vat_percent.normalize()),
+                "tax_enabled": False,
+                "tax_percent": str(settings_obj.default_tax_percent.normalize()),
+                "bank_accounts": [],
                 "signature": getattr(QuotationAsset.objects.filter(kind=QUOTATION_ASSET_KIND.SIGNATURE).first(), "pk", None),
                 "seal": getattr(QuotationAsset.objects.filter(kind=QUOTATION_ASSET_KIND.SEAL).first(), "pk", None),
                 "signature_scale": 100,
@@ -108,6 +144,8 @@ class QuotationFormView(LoginRequiredMixin, View):
             "initial": initial,
             "initial_json": json.dumps(initial, default=str),
             "products_json": products_json(),
+            "term_library_json": terms_json(),
+            "bank_library_json": banks_json(),
             "signatures": QuotationAsset.objects.filter(kind=QUOTATION_ASSET_KIND.SIGNATURE),
             "seals": QuotationAsset.objects.filter(kind=QUOTATION_ASSET_KIND.SEAL),
         }
@@ -185,6 +223,7 @@ class QuotationDetailView(LoginRequiredMixin, View):
             "rev": rev,
             "rows": rows,
             "options": services.option_totals(rev),
+            "calc": services.revision_calc(rev),
             "logs": quotation.activity_logs.select_related("user"),
             "history": list(reversed(services.build_history(quotation))),
             "notes": quotation.notes.select_related("created_by"),
@@ -236,34 +275,57 @@ def font_sources(pdf):
     return [("QtnSerif", f"{base}/NotoSerifBengali"), ("QtnSans", f"{base}/NotoSansBengali")]
 
 
-def render_document(request, quotation, revision, pdf=False, preview=False, settings_obj=None):
+def render_document(request, quotation, revision, pdf=False, preview=False, settings_obj=None, auto_print=False, spacer_px=0):
     settings_obj = settings_obj or QuotationSettings.get()
-    rows, total, ready = services.revision_rows(revision)
+    calc = services.revision_calc(revision)
     name = quotation.customer_name
     terms = [{"label": t["label"], "text": services.resolve_text(t["text"], name, revision)} for t in revision.terms]
-    weight = sum(len(r["lines"]) * max(1, math.ceil(len(r["item"].get("spec", "")) / 40)) for r in rows)
+    created_date = timezone.localtime(quotation.created_at).date() if quotation.created_at else timezone.localdate()
+    updated_date = revision.updated_on or (revision.date if revision.version > 1 else None)
+    extra_columns = int(calc["show_vat"]) + int(calc["show_tax"])
     return render_to_string("db_quotation/quotation_document.html", {
         "quotation": quotation,
         "rev": revision,
-        "rows": rows,
+        "calc": calc,
+        "rows": calc["rows"],
         "settings_obj": settings_obj,
         "logo_uri": services.image_data_uri(settings_obj.display_logo),
         "signature_uri": services.image_data_uri(revision.signature.image) if revision.signature else "",
         "seal_uri": services.image_data_uri(revision.seal.image) if revision.seal else "",
         "pdf": pdf,
         "preview": preview,
+        "auto_print": auto_print,
+        "spacer_px": spacer_px,
         "terms": terms,
         "intro_text": services.resolve_text(revision.intro, name, revision),
         "closing_text": services.resolve_text(revision.closing, name, revision),
+        "note_text": services.resolve_text(revision.note, name, revision),
+        "show_advance": revision.show_advance,
         "options": services.option_totals(revision),
-        "fixed_subtotal": services.fixed_subtotal(revision),
+        "banks": revision.bank_accounts or [],
+        "created_date": created_date,
+        "updated_date": updated_date,
+        "created_by_name": user_name(quotation.created_by),
+        "updated_by_name": user_name(quotation.updated_by),
+        "extra_columns": extra_columns,
+        "value_span": 1 + extra_columns,
         "sig_w": round(42 * revision.signature_scale / 100, 1),
         "sig_h": round(26 * revision.signature_scale / 100, 1),
         "seal_w": round(42 * revision.seal_scale / 100, 1),
         "seal_h": round(26 * revision.seal_scale / 100, 1),
-        "flow": weight > 11,
         "fonts": font_sources(pdf),
+        "footer_address": " ".join((settings_obj.address or "").split()),
     }, request=request)
+
+
+def free_space_below_signature(document):
+    page_box = document.pages[-1]._page_box
+    for box in page_box.descendants():
+        element = getattr(box, "element", None)
+        if element is not None and element.get("id") == "sig-block":
+            content_bottom = page_box.content_box_y() + page_box.height
+            return content_bottom - (box.position_y + box.margin_height())
+    return 0
 
 
 class QuotationDocumentView(LoginRequiredMixin, View):
@@ -273,14 +335,19 @@ class QuotationDocumentView(LoginRequiredMixin, View):
         quotation = get_object_or_404(Quotation, pk=pk)
         revision = get_object_or_404(quotation.revisions, version=version) if version else quotation.latest
         if kind == "print":
-            return HttpResponse(render_document(request, quotation, revision))
+            return HttpResponse(render_document(request, quotation, revision, auto_print=bool(request.GET.get("print"))))
         try:
             from weasyprint import HTML
         except (ImportError, OSError):
-            messages.error(request, "PDF engine is not installed on the server. Use Print and choose Save as PDF.")
-            return redirect("quotation_detail", pk=pk)
+            return redirect(f"{reverse('quotation_rev_print', args=[pk, revision.version])}?print=1")
+        base_url = str(settings.BASE_DIR)
         html = render_document(request, quotation, revision, pdf=True)
-        pdf = HTML(string=html, base_url=str(settings.BASE_DIR)).write_pdf()
+        rendered = HTML(string=html, base_url=base_url).render()
+        free = free_space_below_signature(rendered)
+        if free > 8:
+            html = render_document(request, quotation, revision, pdf=True, spacer_px=free - 4)
+            rendered = HTML(string=html, base_url=base_url).render()
+        pdf = rendered.write_pdf()
         filename = f"{quotation.number.replace('/', '-')}-v{revision.version}.pdf"
         response = HttpResponse(pdf, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -296,8 +363,11 @@ class QuotationPreviewView(LoginRequiredMixin, View):
             quotation = Quotation.objects.filter(pk=request.POST["quotation_id"]).first()
         if quotation is None:
             quotation = Quotation(number="Draft")
-        quotation.customer_name = request.POST.get("customer_name", "").strip()
-        quotation.phone = request.POST.get("phone", "").strip()
+        services.apply_customer_fields(quotation, request.POST)
+        if quotation.pk:
+            quotation.updated_by = request.user
+        else:
+            quotation.created_by = request.user
         revision = services.revision_from_post(request.POST, QuotationRevision(version=1))
         if quotation.pk:
             revision.version = quotation.latest.version
@@ -325,6 +395,9 @@ def apply_settings_post(s, post):
         s.font_size = min(max(int(post.get("font_size", s.font_size)), 8), 13)
     except ValueError:
         pass
+    for field in ("default_vat_percent", "default_tax_percent"):
+        if field in post:
+            setattr(s, field, services.clamp_percent(post.get(field), getattr(s, field)))
     return s
 
 
@@ -347,11 +420,12 @@ class QuotationSettingsPreviewView(LoginRequiredMixin, View):
             validity_days=7,
             terms=services.default_terms(),
             closing=services.DEFAULT_CLOSING,
+            note="We are providing our customized pack and delivering with our own costing.",
             signature=QuotationAsset.objects.filter(kind=QUOTATION_ASSET_KIND.SIGNATURE).first(),
             seal=QuotationAsset.objects.filter(kind=QUOTATION_ASSET_KIND.SEAL).first(),
         )
         services.apply_totals(revision)
-        quotation = Quotation(number="Sample", customer_name=customer, phone="")
+        quotation = Quotation(number="Sample", customer_name=customer, phone="", created_by=request.user)
         return HttpResponse(render_document(request, quotation, revision, preview=True, settings_obj=s))
 
 
@@ -360,8 +434,11 @@ class QuotationSettingsView(LoginRequiredMixin, View):
 
     def get(self, request):
         s = QuotationSettings.get()
+        services.ensure_term_library()
         return render(request, "db_quotation/quotation_settings.html", {
             "s": s,
+            "terms": QuotationTerm.objects.all(),
+            "banks": BankAccount.objects.all(),
             "font_choices": QUOTATION_FONT_FAMILY.choices,
             "d": {
                 "supplier_name": s.display_name,
@@ -389,6 +466,36 @@ class QuotationSettingsView(LoginRequiredMixin, View):
         elif action == "delete_asset":
             QuotationAsset.objects.filter(pk=request.POST.get("asset_id")).delete()
             messages.success(request, "Image deleted.")
+        elif action == "term_save":
+            label = request.POST.get("label", "").strip()
+            text = request.POST.get("text", "").strip()
+            if label and text:
+                term = QuotationTerm.objects.filter(pk=request.POST.get("term_id")).first() or QuotationTerm(
+                    sort_order=(QuotationTerm.objects.order_by("-sort_order").values_list("sort_order", flat=True).first() or 0) + 1)
+                term.label, term.text = label, text
+                term.show_advance = request.POST.get("show_advance") == "on"
+                term.is_default = request.POST.get("is_default") == "on"
+                term.save()
+                messages.success(request, "Condition saved.")
+            else:
+                messages.error(request, "Condition name and text are required.")
+        elif action == "term_delete":
+            QuotationTerm.objects.filter(pk=request.POST.get("term_id")).delete()
+            messages.success(request, "Condition deleted.")
+        elif action == "bank_save":
+            fields = {k: request.POST.get(k, "").strip() for k in ("bank_name", "account_name", "account_number", "branch", "routing_number")}
+            if fields["bank_name"] and fields["account_name"] and fields["account_number"]:
+                bank = BankAccount.objects.filter(pk=request.POST.get("bank_id")).first() or BankAccount(
+                    sort_order=(BankAccount.objects.order_by("-sort_order").values_list("sort_order", flat=True).first() or 0) + 1)
+                for key, value in fields.items():
+                    setattr(bank, key, value)
+                bank.save()
+                messages.success(request, "Bank account saved.")
+            else:
+                messages.error(request, "Bank name, account name and account number are required.")
+        elif action == "bank_delete":
+            BankAccount.objects.filter(pk=request.POST.get("bank_id")).delete()
+            messages.success(request, "Bank account deleted.")
         else:
             s = QuotationSettings.get()
             apply_settings_post(s, request.POST)

@@ -1,6 +1,7 @@
 import base64
 import json
 import mimetypes
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from django.db import IntegrityError, transaction
@@ -11,7 +12,7 @@ from site_app.order_prefix import get_order_id_prefix
 
 from pencilwoodbd.choices import QUOTATION_ASSET_KIND, QUOTATION_STATUS
 
-from .models import Quotation, QuotationAsset, QuotationRevision, FollowUpNote, SampleRecord
+from .models import BankAccount, FollowUpNote, Quotation, QuotationAsset, QuotationRevision, QuotationTerm, SampleRecord
 
 TERM_LABELS = [
     "Delivery Timeline",
@@ -49,10 +50,19 @@ def default_terms(advance_percent=50, validity_days=30):
         "Quoted prices exclude VAT and any applicable taxes. If applicable, these will be charged separately.",
         "৳0.00 (Nil), as stated in this quotation.",
     ]
-    return [{"label": l, "text": t} for l, t in zip(TERM_LABELS, texts)]
+    return [{"label": l, "text": t, "show_advance": l == "Payment Terms"} for l, t in zip(TERM_LABELS, texts)]
 
 
-def default_greeting(customer_name):
+def ensure_term_library():
+    if QuotationTerm.objects.exists():
+        return
+    for order, term in enumerate(default_terms(), start=1):
+        QuotationTerm.objects.create(label=term["label"], text=term["text"], show_advance=term["show_advance"], sort_order=order)
+
+
+def default_greeting(customer_name, contact_name=""):
+    if contact_name:
+        return f"Dear {contact_name},"
     return f"Dear {customer_name} Team," if customer_name else DEFAULT_GREETING
 
 
@@ -96,35 +106,45 @@ def resolve_text(text, customer_name, revision):
 
 
 def option_totals(revision):
-    rows, _, ready = revision_rows(revision)
-    slab_rows = [r for r in rows if r["slab"]]
-    if ready or len(slab_rows) != 1:
+    calc = revision_calc(revision)
+    slab_rows = [r for r in calc["rows"] if r["slab"]]
+    if calc["ready"] or len(slab_rows) != 1:
         return None
-    fixed_total = sum((r["lines"][0]["amount"] for r in rows if not r["slab"]), Decimal("0"))
+    fixed = [r["lines"][0] for r in calc["rows"] if not r["slab"]]
+    base = {key: sum((l[key] for l in fixed), ZERO) for key in ("amount", "vat", "tax")}
     percent = revision.advance_percent / Decimal("100")
     options = []
     for line in slab_rows[0]["lines"]:
-        total = fixed_total + line["amount"]
+        subtotal = base["amount"] + line["amount"]
+        vat = base["vat"] + line["vat"]
+        tax = base["tax"] + line["tax"]
+        total = subtotal + vat + tax
         advance = (total * percent).quantize(Decimal("0.01"))
-        options.append({"qty": line["qty"], "total": total, "advance": advance, "balance": total - advance})
+        options.append({"qty": line["qty"], "subtotal": subtotal, "vat": vat, "tax": tax, "total": total, "advance": advance, "balance": total - advance})
     return {"name": slab_rows[0]["item"]["name"], "options": options}
 
 
 def fixed_subtotal(revision):
     rows, _, _ = revision_rows(revision)
-    return sum((r["lines"][0]["amount"] for r in rows if not r["slab"]), Decimal("0"))
+    return sum((r["lines"][0]["amount"] for r in rows if not r["slab"]), ZERO)
 
 
 def snapshot(quotation, revision):
     return {
         "customer": quotation.customer_name,
+        "contact": " / ".join(x for x in (quotation.contact_name, quotation.contact_designation) if x),
         "phone": quotation.phone,
+        "address": quotation.address,
         "date": str(revision.date),
         "validity_days": revision.validity_days,
         "advance_percent": fmt_percent(revision.advance_percent),
         "greeting": revision.greeting,
         "intro": revision.intro,
         "closing": revision.closing,
+        "note": revision.note,
+        "vat": f"{fmt_percent(revision.vat_percent)}" if revision.vat_enabled else "off",
+        "tax": f"{fmt_percent(revision.tax_percent)}" if revision.tax_enabled else "off",
+        "banks": ", ".join(b.get("bank_name", "") for b in (revision.bank_accounts or [])),
         "terms": {t["label"]: t["text"] for t in revision.terms},
         "items": [dict(i) for i in revision.items],
         "signature": revision.signature_id,
@@ -145,14 +165,15 @@ def item_price_text(item):
 
 def diff_snapshots(old, new):
     changes = []
-    labels = [("customer", "Customer"), ("phone", "Phone"), ("date", "Date"), ("validity_days", "Validity days"),
-              ("advance_percent", "Advance"), ("greeting", "Greeting"), ("intro", "Intro"), ("closing", "Closing line")]
+    labels = [("customer", "Customer"), ("contact", "Contact person"), ("phone", "Phone"), ("address", "Address"),
+              ("validity_days", "Validity days"), ("advance_percent", "Advance"), ("vat", "VAT"), ("tax", "Tax"),
+              ("banks", "Bank accounts")]
     for key, label in labels:
         if old[key] != new[key]:
-            if key in ("greeting", "intro", "closing"):
-                changes.append(f"{label} changed")
-            else:
-                changes.append(f"{label}: {old[key] or '—'} → {new[key] or '—'}")
+            changes.append(f"{label}: {old[key] or '—'} → {new[key] or '—'}")
+    for key, label in (("greeting", "Greeting"), ("intro", "Intro"), ("closing", "Closing line"), ("note", "Quotation note")):
+        if old[key] != new[key]:
+            changes.append(f"{label} changed")
     old_items = {i["name"]: i for i in old["items"]}
     new_items = {i["name"]: i for i in new["items"]}
     for name in new_items.keys() - old_items.keys():
@@ -165,8 +186,12 @@ def diff_snapshots(old, new):
             changes.append(f"{name}: {item_price_text(a)} → {item_price_text(b)}")
         elif a.get("spec") != b.get("spec"):
             changes.append(f"{name}: specification changed")
-    for label, text in new["terms"].items():
-        if old["terms"].get(label) != text:
+    for label in new["terms"].keys() - old["terms"].keys():
+        changes.append(f"Condition added: {label}")
+    for label in old["terms"].keys() - new["terms"].keys():
+        changes.append(f"Condition removed: {label}")
+    for label in new["terms"].keys() & old["terms"].keys():
+        if old["terms"][label] != new["terms"][label]:
             changes.append(f"{label} changed")
     if old["signature"] != new["signature"]:
         changes.append("Signature changed")
@@ -220,35 +245,63 @@ def normalize_items(raw_items):
     return items
 
 
-def compute_rows(items, selections):
+ZERO = Decimal("0")
+
+
+def pct_of(amount, percent):
+    return (amount * percent / Decimal("100")).quantize(Decimal("0.01"))
+
+
+def revision_rates(revision):
+    vat = Decimal(revision.vat_percent) if revision.vat_enabled else ZERO
+    tax = Decimal(revision.tax_percent) if revision.tax_enabled else ZERO
+    return vat, tax
+
+
+def make_line(qty, unit, vat_rate, tax_rate, selected=False):
+    amount = unit * qty
+    return {"qty": qty, "unit": unit, "amount": amount, "vat": pct_of(amount, vat_rate), "tax": pct_of(amount, tax_rate), "selected": selected}
+
+
+def compute_rows(items, selections, vat_rate=ZERO, tax_rate=ZERO):
     rows = []
-    total = Decimal("0")
+    totals = {"subtotal": ZERO, "vat": ZERO, "tax": ZERO}
     ready = True
+
+    def add(line):
+        totals["subtotal"] += line["amount"]
+        totals["vat"] += line["vat"]
+        totals["tax"] += line["tax"]
+
     for idx, item in enumerate(items):
         if item["mode"] == "slabs":
             chosen = selections.get(str(idx))
-            lines = []
-            for s_idx, s in enumerate(item["slabs"]):
-                unit = Decimal(s["unit_price"])
-                amount = unit * s["qty"]
-                lines.append({"qty": s["qty"], "unit": unit, "amount": amount, "selected": chosen == s_idx})
+            lines = [make_line(s["qty"], Decimal(s["unit_price"]), vat_rate, tax_rate, chosen == s_idx) for s_idx, s in enumerate(item["slabs"])]
             if chosen is None or not (0 <= chosen < len(lines)):
                 ready = False
             else:
-                total += lines[chosen]["amount"]
+                add(lines[chosen])
             rows.append({"index": idx, "item": item, "lines": lines, "slab": True, "selected": chosen})
         else:
-            unit = Decimal(item["unit_price"])
-            amount = unit * item["qty"]
-            total += amount
-            rows.append({"index": idx, "item": item, "slab": False,
-                         "lines": [{"qty": item["qty"], "unit": unit, "amount": amount, "selected": False}]})
-    return rows, total, ready
+            line = make_line(item["qty"], Decimal(item["unit_price"]), vat_rate, tax_rate)
+            add(line)
+            rows.append({"index": idx, "item": item, "slab": False, "lines": [line]})
+    totals["total"] = totals["subtotal"] + totals["vat"] + totals["tax"]
+    return rows, totals, ready
+
+
+def revision_calc(revision):
+    selections = {str(k): v for k, v in (revision.selections or {}).items()}
+    vat_rate, tax_rate = revision_rates(revision)
+    rows, totals, ready = compute_rows(revision.items, selections, vat_rate, tax_rate)
+    return {"rows": rows, "ready": ready, "vat_rate": vat_rate, "tax_rate": tax_rate,
+            "show_vat": revision.vat_enabled, "show_tax": revision.tax_enabled,
+            "span": 1 + int(revision.vat_enabled) + int(revision.tax_enabled), **totals}
 
 
 def revision_rows(revision):
-    selections = {str(k): v for k, v in (revision.selections or {}).items()}
-    return compute_rows(revision.items, selections)
+    calc = revision_calc(revision)
+    return calc["rows"], calc["total"], calc["ready"]
 
 
 def apply_totals(revision):
@@ -274,21 +327,57 @@ def next_number(year):
     return f"{prefix}{seq:03d}"
 
 
+def clamp_percent(value, default):
+    return min(max(to_decimal(value, default), ZERO), Decimal("100"))
+
+
+def posted_list(post, key):
+    return post.getlist(key) if hasattr(post, "getlist") else list(post.get(key, []) or [])
+
+
+def parse_terms(post):
+    if post.get("term_count") is not None:
+        terms = []
+        for i in range(min(to_int(post.get("term_count")), 40)):
+            label = post.get(f"term_label_{i}", "").strip()
+            if label:
+                terms.append({"label": label, "text": post.get(f"term_text_{i}", "").strip(),
+                              "show_advance": post.get(f"term_adv_{i}") == "1"})
+        return terms
+    return [{"label": label, "text": post.get(f"term_{i}", "").strip(), "show_advance": label == "Payment Terms"}
+            for i, label in enumerate(TERM_LABELS)]
+
+
+def bank_snapshot(ids):
+    wanted = [to_int(i) for i in ids]
+    accounts = {b.pk: b for b in BankAccount.objects.filter(pk__in=wanted)}
+    return [{"bank_name": b.bank_name, "account_name": b.account_name, "account_number": b.account_number,
+             "branch": b.branch, "routing_number": b.routing_number}
+            for b in (accounts[i] for i in wanted if i in accounts)]
+
+
 def revision_from_post(post, revision):
-    revision.date = post.get("date") or timezone.localdate()
+    if post.get("date"):
+        try:
+            revision.date = date.fromisoformat(post["date"])
+        except ValueError:
+            pass
     revision.greeting = post.get("greeting", "").strip()
     revision.intro = post.get("intro", "").strip()
     try:
         revision.items = normalize_items(json.loads(post.get("items", "[]")))
     except (json.JSONDecodeError, AttributeError):
         revision.items = []
-    revision.advance_percent = min(max(to_decimal(post.get("advance_percent"), "50"), Decimal("0")), Decimal("100"))
+    revision.advance_percent = clamp_percent(post.get("advance_percent"), "50")
     revision.validity_days = max(to_int(post.get("validity_days"), 30), 1)
-    revision.terms = [
-        {"label": label, "text": post.get(f"term_{i}", "").strip()}
-        for i, label in enumerate(TERM_LABELS)
-    ]
+    revision.terms = parse_terms(post)
     revision.closing = post.get("closing", "").strip()
+    revision.note = post.get("note", "").strip()
+    revision.vat_enabled = post.get("vat_enabled") == "on"
+    revision.vat_percent = clamp_percent(post.get("vat_percent"), "5")
+    revision.tax_enabled = post.get("tax_enabled") == "on"
+    revision.tax_percent = clamp_percent(post.get("tax_percent"), "5")
+    revision.bank_accounts = bank_snapshot(posted_list(post, "bank_accounts"))
     revision.signature = QuotationAsset.objects.filter(pk=to_int(post.get("signature")), kind=QUOTATION_ASSET_KIND.SIGNATURE).first()
     revision.seal = QuotationAsset.objects.filter(pk=to_int(post.get("seal")), kind=QUOTATION_ASSET_KIND.SEAL).first()
     revision.signature_scale = min(max(to_int(post.get("signature_scale"), 100), 30), 300)
@@ -296,6 +385,14 @@ def revision_from_post(post, revision):
     for field in ("signature_x", "signature_y", "seal_x", "seal_y"):
         setattr(revision, field, round(min(max(to_float(post.get(field)), -200.0), 200.0), 1))
     return revision
+
+
+def apply_customer_fields(quotation, post):
+    quotation.customer_name = post.get("customer_name", "").strip() or quotation.customer_name
+    quotation.contact_name = post.get("contact_name", "").strip()
+    quotation.contact_designation = post.get("contact_designation", "").strip()
+    quotation.phone = post.get("phone", "").strip()
+    quotation.address = post.get("address", "").strip()
 
 
 def keep_selections(old_revision, new_revision):
@@ -320,18 +417,12 @@ def create_quotation(post, user, order_request=None):
         from authentication.utils import normalize_bd_phone
         raw_phone = post["phone"].strip()
         customer = Customer.objects.filter(phone__in={raw_phone, normalize_bd_phone(raw_phone) or raw_phone}).first()
-    customer_name = post.get("customer_name", "").strip()
     for _ in range(5):
         try:
             with transaction.atomic():
-                quotation = Quotation.objects.create(
-                    number=next_number(year),
-                    order_request=order_request,
-                    customer=customer,
-                    customer_name=customer_name,
-                    phone=post.get("phone", "").strip(),
-                    created_by=user,
-                )
+                quotation = Quotation(number=next_number(year), order_request=order_request, customer=customer, created_by=user)
+                apply_customer_fields(quotation, post)
+                quotation.save()
             break
         except IntegrityError:
             continue
@@ -349,10 +440,10 @@ def add_revision(quotation, post, user):
     old = snapshot(quotation, last)
     revision = revision_from_post(post, QuotationRevision(quotation=quotation, version=last.version + 1, created_by=user))
     revision.selections = keep_selections(last, revision)
+    revision.updated_on = timezone.localdate()
     apply_totals(revision)
     revision.save()
-    quotation.customer_name = post.get("customer_name", "").strip() or quotation.customer_name
-    quotation.phone = post.get("phone", "").strip()
+    apply_customer_fields(quotation, post)
     quotation.status = QUOTATION_STATUS.SENT
     quotation.converted_order = None
     quotation.updated_by = user
@@ -369,10 +460,10 @@ def update_revision(quotation, post, user=None):
     previous = QuotationRevision(items=revision.items, selections=revision.selections)
     revision_from_post(post, revision)
     revision.selections = keep_selections(previous, revision)
+    revision.updated_on = timezone.localdate()
     apply_totals(revision)
     revision.save()
-    quotation.customer_name = post.get("customer_name", "").strip() or quotation.customer_name
-    quotation.phone = post.get("phone", "").strip()
+    apply_customer_fields(quotation, post)
     quotation.updated_by = user
     quotation.save()
     changes = diff_snapshots(old, snapshot(quotation, revision))
@@ -463,16 +554,24 @@ def build_order_prefill(quotation=None, sample=None):
             })
 
     customer = (order_request.customer if order_request else None) or (source.customer if source else None)
+    contact = source.contact_name if source else ""
+    if customer:
+        company, name = customer.company or "", customer.name or ""
+    else:
+        company = source.customer_name if (source and contact) else ""
+        name = contact or (source.customer_name if source else "")
+    address = (order_request.shipping_address if order_request else "") or (source.address if source else "")
     prefill = {
-        "company": (customer.company if customer else "") or "",
-        "name": (customer.name if customer else (source.customer_name if source else "")) or "",
+        "company": company,
+        "name": name,
         "phone": (customer.phone if customer else (source.phone if source else "")) or "",
         "email": (customer.email if customer else "") or "",
         "second_phone": (customer.second_phone if customer else "") or "",
-        "shipping_address": order_request.shipping_address if order_request else "",
+        "whatsapp": (customer.whatsapp if customer else "") or "",
+        "shipping_address": address or "",
         "district": (order_request.district if order_request else "") or "",
         "source": (order_request.source if order_request else "") or "",
-        "advance_amount": str(revision.advance) if revision is not None else "0",
+        "advance_amount": str(revision.advance) if (revision is not None and revision.show_advance) else "0",
         "quotation_id": source.pk if source else "",
         "sample_id": sample.pk if sample else "",
     }
@@ -517,8 +616,10 @@ def image_data_uri(field):
 def prefill_from_order_request(order_request):
     customer = order_request.customer
     name = ""
+    contact = ""
     if customer:
         name = customer.company or customer.name
+        contact = customer.name if customer.company else ""
     items = []
     for it in order_request.request_items.select_related("variant"):
         spec = ", ".join(f"{k}: {v}" for k, v in (it.variant.attributes or {}).items()) if it.variant else ""
@@ -534,6 +635,9 @@ def prefill_from_order_request(order_request):
         })
     return {
         "customer_name": name,
+        "contact_name": contact,
+        "contact_designation": "",
+        "address": order_request.shipping_address or "",
         "phone": customer.phone if customer and customer.phone else "",
         "items": items,
     }

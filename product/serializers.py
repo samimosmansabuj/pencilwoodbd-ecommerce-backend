@@ -88,6 +88,9 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             "discount_price",
             "inventory_quantity",
             "attributes",
+            "title",
+            "description",
+            "customization_fields",
             "is_active",
             "is_default",
         ]
