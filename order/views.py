@@ -46,6 +46,35 @@ from .utils import PathaoParcelAPI, SteadFastParcelAPI, confirmed_today_filter, 
 from dashbaord.views import DashboardView
 
 from site_app.bd_districts import BD_DISTRICTS
+
+
+def resolve_customer(phone, name, company, second_phone, email):
+    customer, created = Customer.objects.get_or_create(
+        phone=phone,
+        defaults={
+            "company": company or None,
+            "name": name,
+            "second_phone": second_phone or None,
+            "email": email or None,
+        },
+    )
+    if not created:
+        changed = False
+        for field, value in (("company", company), ("second_phone", second_phone), ("email", email)):
+            if value and not getattr(customer, field):
+                setattr(customer, field, value)
+                changed = True
+        if changed:
+            customer.save()
+    return customer
+
+
+def customer_snapshot(company, second_phone, email):
+    return {
+        "customer_company": company or "",
+        "customer_second_phone": second_phone or "",
+        "customer_email": email or "",
+    }
 from campaigns.order_display import attach_campaign_summary
 from campaigns.models import Campaign
 from campaigns.order_display import campaign_item_rows, delivery_rule_view, delivery_view
@@ -286,21 +315,7 @@ class AddOrderView(LoginRequiredMixin, View):
                     return redirect("add_order")
                 phone = normalized_phone
 
-                customer, created = Customer.objects.get_or_create(
-                    phone=phone,
-                    defaults={
-                        "company": company or None,
-                        "name": name,
-                        "second_phone": second_phone or None,
-                        "email": email or None,
-                    }
-                )
-                if not created:
-                    customer.company = company or customer.company
-                    customer.name = name or customer.name
-                    customer.second_phone = second_phone or customer.second_phone
-                    customer.email = email or customer.email
-                    customer.save()
+                customer = resolve_customer(phone, name, company, second_phone, email)
 
                 shipping_address = data.get("shipping_address", "").strip()
                 district = data.get("district", "").strip()
@@ -370,6 +385,7 @@ class AddOrderView(LoginRequiredMixin, View):
                     customer=customer,
                     customer_name=name[:100],
                     whatsapp=data.get("whatsapp", "").strip()[:20],
+                    **customer_snapshot(company, second_phone, email),
                     shipping_address=shipping_address,
                     district=district,
                     note=note,
@@ -577,6 +593,7 @@ class OrderView(LoginRequiredMixin, View):
                 | Q(customer__name__icontains=search)
                 | Q(customer_name__icontains=search)
                 | Q(customer__company__icontains=search)
+                | Q(customer_company__icontains=search)
                 | Q(customer__phone__icontains=search)
                 | Q(shipping_address__icontains=search)
                 | Q(status__iexact=search)
@@ -830,18 +847,17 @@ class OrderUpdateView(LoginRequiredMixin, View):
             with transaction.atomic():
                 data = request.POST
 
-                customer = order.customer
-                if customer:
-                    customer.company = data.get("company", customer.company)
-                    customer.name = data.get("name", customer.name).strip() or customer.name
-                    customer.email = data.get("email") or customer.email
-                    customer.phone = data.get("phone", customer.phone).strip() or customer.phone
-                    customer.second_phone = data.get("second_phone") or customer.second_phone
-                    customer.save()
-                    order_name = data.get("name", "").strip()[:100]
-                    if order_name:
-                        order.customer_name = order_name
-                        Order.objects.filter(pk=order.pk).update(customer_name=order_name)
+                new_name = data.get("name", "").strip()[:100] or order.display_customer_name
+                new_company = data.get("company", order.display_company).strip()
+                new_second_phone = data.get("second_phone", order.display_second_phone).strip()
+                new_email = data.get("email", order.display_email).strip()
+                new_phone = normalize_bd_phone((data.get("phone") or "").strip())
+                if new_phone and (not order.customer or order.customer.phone != new_phone):
+                    order.customer = resolve_customer(new_phone, new_name, new_company, new_second_phone, new_email)
+                order.customer_name = new_name
+                order.customer_company = new_company
+                order.customer_second_phone = new_second_phone
+                order.customer_email = new_email
 
                 valid_sources = [c[0] for c in ORDER_SOURCE.choices]
                 new_source = data.get("source", order.source)
@@ -1117,6 +1133,10 @@ def create_order_from_request(order_request, user=None):
     with transaction.atomic():
         order = Order.objects.create(
             customer=order_request.customer,
+            customer_name=order_request.display_customer_name[:100],
+            customer_company=order_request.display_company,
+            customer_second_phone=order_request.display_second_phone,
+            customer_email=order_request.display_email,
             shipping_address=order_request.shipping_address,
             district=order_request.district,
             note=order_request.note,
@@ -1260,30 +1280,8 @@ class AddOrderRequestView(LoginRequiredMixin, View):
                     return redirect("add_order_request") if not pk else redirect("edit_order_request", pk=pk)
                 phone = normalized_phone
 
-                if customer:
-                    customer.company = company or None
-                    customer.name = name
-                    customer.phone = phone
-                    customer.second_phone = second_phone or None
-                    customer.email = email or None
-                    customer.save()
-                else:
-                    customer, created = Customer.objects.get_or_create(
-                        phone=phone,
-                        defaults={
-                            "company": company or None,
-                            "name": name,
-                            "second_phone": second_phone or None,
-                            "email": email or None,
-                        }
-                    )
-                    
-                    if not created:
-                        customer.company = company or customer.company
-                        customer.name = name or customer.name
-                        customer.second_phone = second_phone or customer.second_phone
-                        customer.email = email or customer.email
-                        customer.save()
+                if not customer or customer.phone != phone:
+                    customer = resolve_customer(phone, name, company, second_phone, email)
 
                 shipping_address = data.get("shipping_address", "").strip()
                 district = data.get("district", "").strip()
@@ -1319,6 +1317,11 @@ class AddOrderRequestView(LoginRequiredMixin, View):
                     return redirect("add_order_request") if not pk else redirect("edit_order_request", pk=pk)
 
                 if order_request:
+                    order_request.customer = customer
+                    order_request.customer_name = name[:100]
+                    order_request.customer_company = company
+                    order_request.customer_second_phone = second_phone
+                    order_request.customer_email = email
                     order_request.shipping_address = shipping_address
                     order_request.district = district
                     order_request.note = note
@@ -1359,6 +1362,8 @@ class AddOrderRequestView(LoginRequiredMixin, View):
                     order_request = OrderRequest.objects.create(
                         submit_token=submit_token,
                         customer=customer,
+                        customer_name=name[:100],
+                        **customer_snapshot(company, second_phone, email),
                         shipping_address=shipping_address,
                         district=district,
                         note=note,
@@ -1500,7 +1505,9 @@ class OrderRequestListView(LoginRequiredMixin, View):
         if search:
             requests = requests.filter(
                 Q(customer__name__icontains=search)
+                | Q(customer_name__icontains=search)
                 | Q(customer__company__icontains=search)
+                | Q(customer_company__icontains=search)
                 | Q(customer__phone__icontains=search)
                 | Q(shipping_address__icontains=search)
                 | Q(status__icontains=search)
@@ -2066,7 +2073,7 @@ class OrderDeliveryOptionSubmitView(LoginRequiredMixin, View):
         return str(e)
 
     def get_order_data(self, order):
-        email = (order.customer.email or order.customer.user.email if order.customer.user else None) or None
+        email = (order.display_email or (order.customer.user.email if order.customer.user else None)) or None
         whatsapp = order.display_whatsapp or None
         items = order.order_items.all()
         def _line(i):

@@ -23,7 +23,7 @@ from pencilwoodbd.choices import (
 from order.models import Order, OrderItem, OrderAttempt, OrderActivityLog
 from authentication.models import Customer
 from site_app.models import OTPVerification
-from site_app.order_otp import order_otp_gate
+from site_app.order_otp import order_otp_gate, order_otp_consume
 from order.utils import OrderConfirmatinoEmailSend, safe_order_bill
 from authentication.utils import normalize_bd_phone, get_client_identity, check_is_blocked, record_order_track, get_or_verify_otp_override, get_blocked_order_policy
 from authentication.courier_check import courier_gate
@@ -330,6 +330,7 @@ class LandingPageOrderAPI(APIView):
                 ).first()
 
                 if recent_duplicate:
+                    order_otp_consume(request)
                     return Response(
                         {"status": True, "message": "Order received successfully"},
                         status=status.HTTP_201_CREATED
@@ -339,6 +340,9 @@ class LandingPageOrderAPI(APIView):
                     customer=customer,
                     customer_name=str(data.get("name") or "").strip()[:100],
                     whatsapp=str(data.get("whatsapp_number") or data.get("whatsapp") or "").strip()[:20],
+                    customer_company=customer.company or "",
+                    customer_second_phone=customer.second_phone or "",
+                    customer_email=customer.email or "",
                     shipping_address=address,
                     district=district,
                     note=data.get("note", ""),
@@ -393,6 +397,7 @@ class LandingPageOrderAPI(APIView):
                 product.save()
 
                 record_order_track(order, request)
+                order_otp_consume(request)
 
                 return Response(
                     {"status": True, "message": "Order received successfully", "order_id": order.order_id, "bill": safe_order_bill(order, request)},
@@ -771,6 +776,7 @@ class OrderCreateAPIView(APIView):
                 ).first()
 
                 if recent_duplicate:
+                    order_otp_consume(request)
                     return Response(
                         {"success": True, "message": "Order Created", "order_id": recent_duplicate.order_id},
                         status=status.HTTP_201_CREATED,
@@ -783,6 +789,9 @@ class OrderCreateAPIView(APIView):
                     customer=customer,
                     customer_name=str((data.get("customer") or {}).get("name") or "").strip()[:100],
                     whatsapp=str((data.get("customer") or {}).get("whatsapp") or "").strip()[:20],
+                    customer_company=customer.company or "",
+                    customer_second_phone=customer.second_phone or "",
+                    customer_email=customer.email or "",
                     shipping_address=address,
                     district=normalize_district(data.get("customer", {}).get("district")),
                     note=data.get("note", ""),
@@ -835,6 +844,7 @@ class OrderCreateAPIView(APIView):
                 )
 
                 record_order_track(order, request)
+                order_otp_consume(request)
 
                 return Response(
                     {"success": True, "message": "Order Created", "order_id": order.order_id, "bill": safe_order_bill(order, request)},

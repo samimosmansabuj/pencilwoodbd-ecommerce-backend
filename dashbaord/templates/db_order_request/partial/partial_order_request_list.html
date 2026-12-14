@@ -343,8 +343,8 @@
 
                                 <td>
 
-                                    {{ request.customer.name }}
-                                    {% if request.customer.company %}<div class="small text">({{ request.customer.company }})</div>{% endif %}
+                                    {{ request.display_customer_name }}
+                                    {% if request.display_company %}<div class="small text">({{ request.display_company }})</div>{% endif %}
 
                                 </td>
 
