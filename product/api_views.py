@@ -450,11 +450,52 @@ def _listing_price_fields(p):
             price, discount_price = v.price, v.discount_price
     return {"price": price, "discount_price": discount_price}
 
+def _theme_on():
+    from .models import ProductColorThemeSetting
+    return ProductColorThemeSetting.is_enabled()
+
+def _listing_cards(items, campaign_rows):
+    on = _theme_on()
+    return [_listing_card(p, campaign_rows, on) for p in items]
+
 def _campaign_rows(products):
     from campaigns.context import listing_campaign_fields
     return listing_campaign_fields(products, "ECOM")
 
-def _listing_card(p, campaign_rows):
+def product_theme_payload(p, enabled=None):
+    from .models import ProductColorThemeSetting, clean_hex_color
+    if enabled is None:
+        enabled = ProductColorThemeSetting.is_enabled()
+    if not enabled:
+        return None
+    theme = {
+        "primary": clean_hex_color(getattr(p, "theme_primary", "")),
+        "secondary": clean_hex_color(getattr(p, "theme_secondary", "")),
+        "background": clean_hex_color(getattr(p, "theme_background", "")),
+        "highlight": clean_hex_color(getattr(p, "theme_highlight", "")),
+    }
+    return theme if any(theme.values()) else None
+
+
+def variant_theme_payload(v, enabled=None):
+    from .models import ProductColorThemeSetting, clean_hex_color
+    if enabled is None:
+        enabled = ProductColorThemeSetting.is_enabled()
+    if not enabled:
+        return None
+    mode = v.theme_mode if v.theme_mode in ("inherit", "normal", "custom") else "inherit"
+    if mode != "custom":
+        return {"mode": mode}
+    theme = {
+        "primary": clean_hex_color(v.theme_primary),
+        "secondary": clean_hex_color(v.theme_secondary),
+        "background": clean_hex_color(v.theme_background),
+        "highlight": clean_hex_color(v.theme_highlight),
+    }
+    return {"mode": "custom", **theme} if any(theme.values()) else {"mode": "inherit"}
+
+
+def _listing_card(p, campaign_rows, theme_enabled=None):
     return {
         "id": p.id,
         "slug": p.slug,
@@ -468,6 +509,7 @@ def _listing_card(p, campaign_rows):
         },
         "last_update_at": p.updated_at.strftime("%Y-%m-%d %H:%M:%S"),
         **({"campaign_listing": campaign_rows[p.id]} if p.id in campaign_rows else {}),
+        "theme": product_theme_payload(p, theme_enabled),
     }
 
 def _serialize_category_node(category, request):
@@ -562,7 +604,7 @@ class ProductListAPIView(APIView):
 
         return paginator.get_paginated_response({
             "status": True,
-            "data": [_listing_card(p, campaign_rows) for p in page]
+            "data": _listing_cards(page, campaign_rows)
         })
 
 
@@ -635,7 +677,7 @@ class RelatedProductsAPIView(APIView):
         campaign_rows = _campaign_rows(picked)
         return Response({
             "status": True,
-            "data": [_listing_card(p, campaign_rows) for p in picked],
+            "data": _listing_cards(picked, campaign_rows),
         })
 
 
@@ -700,6 +742,7 @@ class ProductDetailAPIView(APIView):
             if not p:
                 return Response({"status": False}, status=404)
 
+            theme_on = _theme_on()
             active_variants = sorted(
                 (v for v in p.variants.all() if v.is_active),
                 key=lambda v: (not v.is_default, v.id),
@@ -759,6 +802,7 @@ class ProductDetailAPIView(APIView):
                     "has_customization": p.has_customization,
                     "customization_mode": p.customization_mode,
                     "customization_price": p.customization_price,
+                    "theme": product_theme_payload(p, theme_on),
                     "customization_placeholder": p.customization_placeholder or "",
                     "customization_fields": p.customization_fields or [],
                     "default_variant_id": (p.display_variant.id if p.has_variants and p.display_variant else None),
@@ -770,6 +814,11 @@ class ProductDetailAPIView(APIView):
                             "price": v.price,
                             "discount_price": v.discount_price,
                             "customization_price": v.customization_price,
+                            "title": v.title or "",
+                            "theme": variant_theme_payload(v, theme_on),
+                            "short_description": v.short_description or "",
+                            "description": v.description or "",
+                            "customization_fields": v.customization_fields or [],
                             "stock": v.inventory_quantity,
 
                             "images": [

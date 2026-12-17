@@ -305,7 +305,7 @@ def customization_payload(product, is_customized, variant=None):
         "is_customized": bool(is_customized),
         "customization_mode": product.customization_mode,
         "customization_price": float(customization_extra(product, is_customized, variant)),
-        "customization_fields": (product.customization_fields or []) if is_customized else [],
+        "customization_fields": ((getattr(variant, "customization_fields", None) or product.customization_fields) or []) if is_customized else [],
         "customization_placeholder": (product.customization_placeholder or "") if is_customized else "",
     }
 

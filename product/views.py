@@ -29,7 +29,71 @@ from .models import (
 )
 from order.models import Review
 from authentication.models import Customer
-from .models import clean_customization_fields
+from .models import clean_customization_fields, clean_hex_color, ProductColorThemeSetting, ProductImage
+from .theme_suggest import suggest_theme
+from pencilwoodbd.choices import USER_TYPE
+
+def _theme_from_post(post):
+    if not ProductColorThemeSetting.is_enabled():
+        return {}
+    return {
+        "theme_primary": clean_hex_color(post.get("theme_primary")),
+        "theme_secondary": clean_hex_color(post.get("theme_secondary")),
+        "theme_background": clean_hex_color(post.get("theme_background")),
+        "theme_highlight": clean_hex_color(post.get("theme_highlight")),
+    }
+
+
+class ProductColorThemeSettingView(LoginRequiredMixin, View):
+    login_url = "admin_login"
+
+    @staticmethod
+    def _allowed(request):
+        return request.user.user_type in [USER_TYPE.ADMIN, USER_TYPE.SUPER_ADMIN]
+
+    def get(self, request):
+        return JsonResponse({"success": True, "enabled": ProductColorThemeSetting.is_enabled()})
+
+    def post(self, request):
+        if not self._allowed(request):
+            return JsonResponse({"success": False, "message": "Only admin can change this."}, status=403)
+        cfg = ProductColorThemeSetting.get_solo()
+        cfg.enabled = request.POST.get("enabled") in ("1", "true", "on")
+        cfg.save()
+        return JsonResponse({
+            "success": True, "enabled": cfg.enabled,
+            "message": "Product color theme is ON. Set colors on the add / edit product page." if cfg.enabled else "Product color theme is OFF. Every product uses the normal store colors.",
+        })
+
+
+class ProductThemeSuggestView(LoginRequiredMixin, View):
+    login_url = "admin_login"
+    MAX_BYTES = 15 * 1024 * 1024
+
+    def post(self, request):
+        upload = request.FILES.get("image")
+        stored = None
+        if upload is None and request.POST.get("image_id"):
+            row = ProductImage.objects.filter(pk=request.POST.get("image_id"), image__isnull=False).exclude(image="").first()
+            stored = row.image if row else None
+        if upload is None and stored is None:
+            return JsonResponse({"success": False, "message": "Add a product image first."}, status=400)
+        if upload is not None and upload.size > self.MAX_BYTES:
+            return JsonResponse({"success": False, "message": "Image is too large."}, status=400)
+        try:
+            if upload is not None:
+                upload.seek(0)
+                result = suggest_theme(upload)
+            else:
+                stored.open("rb")
+                try:
+                    result = suggest_theme(stored)
+                finally:
+                    stored.close()
+        except Exception:
+            return JsonResponse({"success": False, "message": "Could not read this image."}, status=400)
+        return JsonResponse({"success": True, **result})
+
 
 def _customization_mode_from_post(post):
     mode = (post.get("customization_mode") or CUSTOMIZATION_MODE.OFF).strip().lower()
@@ -50,11 +114,27 @@ def _variant_customization_price(data):
     return value if value >= 0 else None
 
 
+def _variant_theme(data):
+    if not ProductColorThemeSetting.is_enabled():
+        return {}
+    mode = str(data.get("theme_mode") or "inherit").strip()
+    if mode not in ("inherit", "normal", "custom"):
+        mode = "inherit"
+    colors = {k: clean_hex_color(data.get(k)) for k in ("theme_primary", "theme_secondary", "theme_background", "theme_highlight")}
+    if mode == "custom" and not any(colors.values()):
+        mode = "inherit"
+    if mode != "custom":
+        colors = {k: "" for k in colors}
+    return {"theme_mode": mode, **colors}
+
+
 def _variant_details(data):
     return {
         "title": str(data.get("title") or "").strip()[:150],
+        "short_description": str(data.get("short_description") or "").strip()[:1000],
         "description": str(data.get("description") or "").strip()[:2000],
         "customization_fields": clean_customization_fields(data.get("customization_fields")),
+        **_variant_theme(data),
     }
 
 
@@ -164,6 +244,8 @@ class ProductListView(LoginRequiredMixin, View):
             "current_status": status_filter or "all",
             "current_per_page": str(per_page),
             "product_counts": counts,
+            "color_theme_enabled": ProductColorThemeSetting.is_enabled(),
+            "can_toggle_color_theme": request.user.user_type in [USER_TYPE.ADMIN, USER_TYPE.SUPER_ADMIN],
             "bd_districts": BD_DISTRICTS,
             "existing_delivery_charge_json": pyjson.dumps(SiteDeliveryChargeConfig.get_solo().area_and_charge or {}),
             "system_default_charge": SYSTEM_DEFAULT_DELIVERY_CHARGE,
@@ -297,6 +379,7 @@ def add_product(request):
                     customization_price=_customization_price_from_post(request.POST),
                     customization_placeholder=request.POST.get("customization_placeholder", "").strip() or None,
                     customization_fields=clean_customization_fields(request.POST.get("customization_fields_json")),
+                    **_theme_from_post(request.POST),
                     enable_pixel_tracking=request.POST.get("enable_pixel_tracking") == "on",
                     facebook_pixel_id=request.POST.get("facebook_pixel_id", "").strip() or None,
                     gtm_container_id=request.POST.get("gtm_container_id", "").strip() or None,
@@ -427,6 +510,7 @@ def add_product(request):
             "attributes": attributes,
             "attributes_data": pyjson.dumps(attributes_data),
             "existing_variants_data": "[]",
+            "color_theme_enabled": ProductColorThemeSetting.is_enabled(),
             "custom_fields_json": "[]",
             "CATEGORY_PRODUCT_STATUS_CHOICES": CATEGORY_PRODUCT_STATUS.choices,
             "bd_districts": BD_DISTRICTS,
@@ -455,8 +539,14 @@ def product_update(request, pk):
             "cost_price": str(v.cost_price) if v.cost_price is not None else "",
             "customization_price": str(v.customization_price) if v.customization_price is not None else "",
             "title": v.title,
+            "short_description": v.short_description,
             "description": v.description,
             "customization_fields": v.customization_fields or [],
+            "theme_mode": v.theme_mode or "inherit",
+            "theme_primary": v.theme_primary,
+            "theme_secondary": v.theme_secondary,
+            "theme_background": v.theme_background,
+            "theme_highlight": v.theme_highlight,
             "inventory_quantity": v.inventory_quantity,
             "is_active": v.is_active,
             "is_default": v.is_default,
@@ -500,6 +590,8 @@ def product_update(request, pk):
                 product.customization_price = _customization_price_from_post(request.POST)
                 product.customization_placeholder = request.POST.get("customization_placeholder", "").strip() or None
                 product.customization_fields = clean_customization_fields(request.POST.get("customization_fields_json"))
+                for _k, _v in _theme_from_post(request.POST).items():
+                    setattr(product, _k, _v)
                 product.enable_pixel_tracking = request.POST.get("enable_pixel_tracking") == "on"
                 product.facebook_pixel_id = request.POST.get("facebook_pixel_id", "").strip() or None
                 product.gtm_container_id = request.POST.get("gtm_container_id", "").strip() or None
@@ -712,6 +804,7 @@ def product_update(request, pk):
         "db_product/add_product.html",
         {
             "product": product,
+            "color_theme_enabled": ProductColorThemeSetting.is_enabled(),
             "product_level_images": product.product_level_images,
             "variants": product.variants.all(),
             "categories": Category.objects.all(),

@@ -91,6 +91,39 @@
                     hx-trigger="click once">
                 <i class="bi bi-graph-up me-2"></i>Sold Count
             </button>
+            <div class="form-check form-switch d-flex align-items-center gap-2 mb-0 px-3 py-2 border rounded-2" title="ON: every product can have its own colors, and the store paints that product's page with them. OFF: normal store colors.">
+                <input class="form-check-input ms-0 mt-0" type="checkbox" role="switch" id="colorThemeToggle" {% if color_theme_enabled %}checked{% endif %} {% if not can_toggle_color_theme %}disabled{% endif %}>
+                <label class="form-check-label small fw-medium" for="colorThemeToggle"><i class="bi bi-palette me-1"></i>Product Color Theme</label>
+            </div>
+            <script>
+            (function () {
+                if (window.__colorThemeBound) return;
+                window.__colorThemeBound = true;
+                function cookie(n) { var m = document.cookie.split(";").map(function (c) { return c.trim(); }).find(function (c) { return c.indexOf(n + "=") === 0; }); return m ? decodeURIComponent(m.substring(n.length + 1)) : ""; }
+                function notify(type, msg) {
+                    if (window.Lobibox) Lobibox.notify(type, { title: type === "success" ? "Success" : "Error", size: "mini", rounded: true, delayIndicator: false, position: "top right", icon: type === "success" ? "bi bi-check2-circle" : "bi bi-x-circle", msg: msg });
+                    else alert(msg);
+                }
+                document.addEventListener("change", function (e) {
+                    var t = e.target;
+                    if (!t || t.id !== "colorThemeToggle") return;
+                    var want = t.checked;
+                    t.disabled = true;
+                    fetch("{% url 'product_color_theme_setting' %}", {
+                        method: "POST",
+                        headers: { "X-CSRFToken": cookie("csrftoken"), "Content-Type": "application/x-www-form-urlencoded" },
+                        body: "enabled=" + (want ? "1" : "0")
+                    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+                      .then(function (x) {
+                          if (!x.ok || !x.d.success) throw new Error((x.d && x.d.message) || "Failed");
+                          t.checked = !!x.d.enabled;
+                          notify("success", x.d.message);
+                      })
+                      .catch(function (err) { t.checked = !want; notify("error", err.message || "Failed to save"); })
+                      .finally(function () { t.disabled = false; });
+                });
+            })();
+            </script>
             <a href="{% url 'product_add' %}" class="btn btn-primary px-4">
                 <i class="bi bi-plus-lg me-2"></i>Add Product
             </a>
