@@ -8,7 +8,7 @@
 @font-face { font-family: "{{ fam }}"; font-weight: 700; src: url("{{ base }}-Bold.ttf"); }
 {% endfor %}
 :root { --navy: {{ settings_obj.primary_color }}; --label: {{ settings_obj.secondary_color }}; --soft: {{ settings_obj.soft_color }}; --line: {{ settings_obj.line_color }}; --grey: {{ settings_obj.muted_color }}; --text: {{ settings_obj.text_color }}; --panel: {{ settings_obj.panel_color }}; --thead: {{ settings_obj.thead_text_color }}; }
-@page { size: A4; margin: 12mm 14.5mm {% if pdf %}24mm{% else %}12mm{% endif %} 14.5mm; }
+{% if pad and pdf %}@page { size: A4; margin: {{ pad.margin_css }}; }{% elif pad %}@page { size: A4; margin: 0; }{% else %}@page { size: A4; margin: 12mm 14.5mm {% if pdf %}24mm{% else %}12mm{% endif %} 14.5mm; }{% endif %}
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: #d8dde6; }
 body { font-family: {% if settings_obj.font_family == "sans" %}"QtnSans", Arial, sans-serif{% else %}"QtnSerif", Georgia, "Times New Roman", serif{% endif %}; color: var(--text); font-size: {{ settings_obj.font_size }}pt; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -59,12 +59,87 @@ table.bank th { text-align: left; color: var(--label); font-weight: 700; padding
 table.bank td { padding: .4em .6em; border-bottom: 1px solid var(--line); vertical-align: top; }
 .closing { margin: 4mm 0 0; font-style: italic; }
 .sig-wrap { display: flow-root; break-inside: avoid; page-break-inside: avoid; }
-.sign-row { display: flex; gap: 14mm; margin-top: 8mm; break-inside: avoid; page-break-inside: avoid; }
-.sign { flex: 1; padding-left: .6em; display: flex; flex-direction: column; }
-.sign .for { font-weight: 700; color: var(--navy); }
-.sign .art { flex: 1 1 auto; min-height: 16mm; display: flex; align-items: flex-end; gap: 4mm; }
-.sign .art img { object-fit: contain; }
-.sign .line { border-top: 1px solid var(--text); align-self: flex-start; display: block; min-width: 56mm; margin-top: 1mm; padding-top: 1mm; font-weight: 700; color: var(--navy); }
+
+
+.sign-row {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 14mm;
+  margin-top: 8mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.sign {
+  min-width: 0;
+  padding-left: .6em;
+  display: flex;
+  flex-direction: column;
+}
+
+.sign:first-child {
+  flex: 1;
+}
+
+.sign .for {
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.sign .art {
+  flex: 1 1 auto;
+  min-height: 16mm;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 4mm;
+}
+
+.sign .art img {
+  object-fit: contain;
+}
+
+.sign .line {
+  border-top: 1px solid var(--text);
+  align-self: flex-start;
+  display: block;
+  min-width: 56mm;
+  margin-top: 1mm;
+  padding-top: 1mm;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+/* Right-side Accepted for section */
+.sign:last-child {
+  flex: 0 0 31%;
+  margin-left: auto;
+  padding-left: 0;
+  align-items: stretch;
+  text-align: left;
+}
+
+.sign:last-child .for {
+  width: 100%;
+  text-align: left;
+}
+
+.sign:last-child .art {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.sign:last-child .line {
+  width: 100%;
+  min-width: 0;
+  align-self: stretch;
+  text-align: left;
+  white-space: nowrap;
+}
+
+
+
 .sign .art img[data-drag] { outline: 1px dashed #0d6efd; cursor: move; touch-action: none; }
 .footer { border-top: 1px solid var(--navy); padding-top: 1.6mm; display: flex; justify-content: space-between; gap: 6mm; color: var(--grey); font-size: .95em; background: #fff; }
 .footer .mid { text-align: center; }
@@ -90,6 +165,24 @@ table.bank td { padding: .4em .6em; border-bottom: 1px solid var(--line); vertic
   table.pt .pfoot .end { text-align: right; }{% endif %}
   .toolbar { display: none; }
 }
+{% if pad %}
+.doc.padded, .pad-bg { background-image: url("{{ pad_uri }}"); background-size: 210mm 297mm; background-repeat: no-repeat; background-position: 0 0; }
+.pad-bg { display: none; }
+.pad-top { height: {{ pad.mt }}; }
+.pad-bottom { height: {{ pad.mb }}; }
+.footer { display: none !important; }
+.header.nobrand { border: 0; border-bottom: 2px solid var(--navy); }
+.header.nobrand .docmeta { flex: 1; text-align: right; padding-left: 0; padding-right: 0; }
+@media screen {
+  .doc.padded { padding: 0 {{ pad.mr }} {{ pad.mb }} {{ pad.ml }}; min-height: 297mm; background-repeat: repeat-y; }
+  .pad-bottom { display: none; }
+}
+@media print {
+  html, body { background: transparent !important; }
+  .doc.padded { background: none; {% if pdf %}padding: 0;{% else %}padding: 0 {{ pad.mr }} 0 {{ pad.ml }};{% endif %} }
+  .pad-bg { display: block; position: fixed; {% if pdf %}top: -{{ pad.mt }}; left: -{{ pad.ml }};{% else %}top: 0; left: 0;{% endif %} width: 210mm; height: 297mm; z-index: -1; }
+}
+{% endif %}
 </style>
 </head>
 <body>
@@ -104,17 +197,17 @@ table.bank td { padding: .4em .6em; border-bottom: 1px solid var(--line); vertic
 </div>
 {% endif %}
 
-<div class="doc" id="doc">
-{% if not pdf %}<table class="pt"><tbody><tr><td>{% endif %}<div id="flow">
+<div class="doc{% if pad %} padded{% endif %}" id="doc">{% if pad %}<div class="pad-bg" aria-hidden="true"></div>{% endif %}
+{% if not pdf %}<table class="pt">{% if pad %}<thead><tr><td><div class="pad-top"></div></td></tr></thead>{% endif %}<tbody><tr><td>{% endif %}<div id="flow">
 <section id="items-section">
-  <div class="header">
-    <div class="brand">
+  <div class="header{% if pad_hide_brand %} nobrand{% endif %}">
+    {% if not pad_hide_brand %}<div class="brand">
       {% if logo_uri %}<img src="{{ logo_uri }}" alt="">{% endif %}
       <div>
         <div class="name">{{ settings_obj.display_name }}</div>
         {% if settings_obj.display_tagline %}<div class="tag">{{ settings_obj.display_tagline }}</div>{% endif %}
       </div>
-    </div>
+    </div>{% endif %}
     <div class="docmeta">
       <div class="title">QUOTATION</div>
       <div>Quotation No.: {{ quotation.number }}{% if rev.version > 1 %} (v{{ rev.version }}){% endif %}</div>
@@ -253,7 +346,7 @@ table.bank td { padding: .4em .6em; border-bottom: 1px solid var(--line); vertic
 </div>
 </div>
 </div>
-{% if not pdf %}</td></tr></tbody><tfoot><tr><td><div class="pfoot"><div>{{ settings_obj.display_phone }}</div><div class="mid">{{ settings_obj.display_email }}</div><div class="end">{{ footer_address }}</div></div></td></tr></tfoot></table>{% endif %}
+{% if not pdf %}</td></tr></tbody><tfoot><tr><td>{% if pad %}<div class="pad-bottom"></div>{% else %}<div class="pfoot"><div>{{ settings_obj.display_phone }}</div><div class="mid">{{ settings_obj.display_email }}</div><div class="end">{{ footer_address }}</div></div>{% endif %}</td></tr></tfoot></table>{% endif %}
 
 <div class="footer">
   <div>{{ settings_obj.display_phone }}</div>
@@ -269,7 +362,7 @@ table.bank td { padding: .4em .6em; border-bottom: 1px solid var(--line); vertic
      Simulates how the browser paginates (A4, 261mm usable height, rows/blocks
      that do not fit move to the next page) and sets a spacer so the block ends
      just above the footer of that page - whether the quotation is 1 or many pages. */
-  var MM = 96 / 25.4, PAGE = 261 * MM, GAP = 5 * MM;
+  var MM = 96 / 25.4, PAGE = {% if pad %}{{ pad.usable_height_mm|stringformat:"f" }}{% else %}261{% endif %} * MM, GAP = 5 * MM;
   var flow = document.getElementById("flow");
   var wrap = document.getElementById("sig-wrap");
   var spacer = document.getElementById("sig-spacer");

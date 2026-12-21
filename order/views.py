@@ -7,10 +7,11 @@ import time
 import uuid
 from decimal import Decimal
 from datetime import timedelta
+from urllib.parse import urlparse
 
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import JsonResponse, HttpResponse
+from django.http import JsonResponse, HttpResponse, QueryDict
 from django.views import View
 from django.views.generic import DeleteView
 from django.contrib import messages
@@ -18,7 +19,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Q, Sum
 from datetime import datetime
 from django.utils import timezone
 from django.utils.text import slugify
@@ -1469,7 +1470,7 @@ class OrderRequestListView(LoginRequiredMixin, View):
 
         return request_count
 
-    def get_request_queryset(self, request):
+    def filtered_requests(self, request):
 
         status = request.GET.get("status")
         search = request.GET.get("q", "").strip()
@@ -1502,6 +1503,14 @@ class OrderRequestListView(LoginRequiredMixin, View):
         ]:
             requests = requests.filter(work_status=work_status)
 
+        product_id = request.GET.get("product")
+        if product_id and product_id.isdigit():
+            requests = requests.filter(request_items__product_id=product_id).distinct()
+
+        source = request.GET.get("source")
+        if source in [x[0] for x in ORDER_SOURCE.choices]:
+            requests = requests.filter(source=source)
+
         if search:
             requests = requests.filter(
                 Q(customer__name__icontains=search)
@@ -1533,6 +1542,11 @@ class OrderRequestListView(LoginRequiredMixin, View):
                 created_at__date__lte=end_date
             )
 
+        return requests
+
+    def get_request_queryset(self, request):
+        requests = self.filtered_requests(request)
+
         page_number = request.GET.get("page", 1)
         per_page = int(request.GET.get("per_page", 10))
 
@@ -1546,8 +1560,37 @@ class OrderRequestListView(LoginRequiredMixin, View):
             page_number,
         )
 
-    def get(self, request):
+    def product_summary(self, request, requests):
+        product_id = request.GET.get("product")
+        if not (product_id and product_id.isdigit()):
+            return None
 
+        request_items = OrderRequestItem.objects.filter(
+            order_request__in=requests.order_by().values("id"),
+            product_id=product_id,
+        )
+        order_items = OrderItem.objects.filter(product_id=product_id)
+
+        start_date = request.GET.get("start_date")
+        end_date = request.GET.get("end_date")
+        if start_date and end_date:
+            order_items = order_items.filter(
+                order__created_at__date__gte=start_date,
+                order__created_at__date__lte=end_date,
+            )
+        elif start_date:
+            order_items = order_items.filter(order__created_at__date=start_date)
+        elif end_date:
+            order_items = order_items.filter(order__created_at__date__lte=end_date)
+
+        return {
+            "request_count": request_items.values("order_request_id").distinct().count(),
+            "request_qty": request_items.aggregate(total=Sum("quantity"))["total"] or 0,
+            "order_count": order_items.values("order_id").distinct().count(),
+            "order_qty": order_items.aggregate(total=Sum("quantity"))["total"] or 0,
+        }
+
+    def build_context(self, request):
         (
             requests,
             paginator,
@@ -1555,37 +1598,30 @@ class OrderRequestListView(LoginRequiredMixin, View):
             page_number,
         ) = self.get_request_queryset(request)
 
-        context = {
+        return {
             "requests": requests,
             "paginator": paginator,
             "per_page": per_page,
             "page_number": page_number,
-
             "request_count": self.status_wise_request_count(),
-
-            "current_status": request.GET.get(
-                "status",
-                "all",
-            ),
-            "current_search": request.GET.get(
-                "q",
-                "",
-            ),
-            "start_date": request.GET.get(
-                "start_date",
-                "",
-            ),
-            "end_date": request.GET.get(
-                "end_date",
-                "",
-            ),
+            "current_status": request.GET.get("status", "all"),
+            "current_search": request.GET.get("q", ""),
+            "start_date": request.GET.get("start_date", ""),
+            "end_date": request.GET.get("end_date", ""),
             "current_work_status": request.GET.get("work_status", ""),
             "current_updated_by": request.GET.get("updated_by", ""),
+            "current_product": request.GET.get("product", ""),
+            "current_source": request.GET.get("source", ""),
+            "product_summary": self.product_summary(request, self.filtered_requests(request)),
+            "product_list": Product.objects.order_by("name").only("id", "name"),
             "staff_list": get_assignable_users(),
-
             "status_choices": ORDER_REQUEST_STATUS.choices,
             "work_status_choices": ORDER_REQUEST_WORK_STATUS.choices,
+            "source_choices": ORDER_SOURCE.choices,
         }
+
+    def get(self, request):
+        context = self.build_context(request)
 
         if request.htmx:
             return render(
@@ -1624,6 +1660,7 @@ class OrderRequestDetailView(LoginRequiredMixin, View):
         context = {
             "order_request": order_request,
             "work_status_choices": ORDER_REQUEST_WORK_STATUS.choices,
+            "source_choices": ORDER_SOURCE.choices,
             "staff_list": CustomUser.objects.filter(
                 user_type__in=[
                     USER_TYPE.STAFF, 
@@ -1724,13 +1761,22 @@ class RejectOrderRequestView(LoginRequiredMixin, View):
         return redirect("order_request_detail", id=pk)
 
 
+def render_request_list_after_update(request, pk):
+    if getattr(request, "htmx", False):
+        current_url = request.headers.get("HX-Current-URL", "")
+        request.GET = QueryDict(urlparse(current_url).query)
+        context = OrderRequestListView().build_context(request)
+        return render(request, "db_order_request/partial/partial_order_request_list.html", context)
+
+    return redirect("order_request_detail", id=pk)
+
+
 class UpdateOrderRequestWorkStatusView(LoginRequiredMixin, View):
     login_url = "admin_login"
 
     def post(self, request, pk):
         order_request = get_object_or_404(OrderRequest, pk=pk)
         work_status = request.POST.get("work_status")
-        is_htmx = bool(getattr(request, "htmx", False))
 
         valid = [x[0] for x in ORDER_REQUEST_WORK_STATUS.choices]
         if work_status not in valid:
@@ -1748,40 +1794,60 @@ class UpdateOrderRequestWorkStatusView(LoginRequiredMixin, View):
 
             messages.success(request, "Work status updated.")
 
-        if is_htmx:
-            from urllib.parse import urlparse
-            from django.http import QueryDict
+        return render_request_list_after_update(request, pk)
 
-            current_url = request.headers.get("HX-Current-URL", "")
-            request.GET = QueryDict(urlparse(current_url).query)
 
-            list_view = OrderRequestListView()
-            (
-                requests_qs,
-                paginator,
-                per_page,
-                page_number,
-            ) = list_view.get_request_queryset(request)
+class UpdateOrderRequestAssignView(LoginRequiredMixin, View):
+    login_url = "admin_login"
 
-            context = {
-                "requests": requests_qs,
-                "paginator": paginator,
-                "per_page": per_page,
-                "page_number": page_number,
-                "request_count": list_view.status_wise_request_count(),
-                "current_status": request.GET.get("status", "all"),
-                "current_search": request.GET.get("q", ""),
-                "start_date": request.GET.get("start_date", ""),
-                "end_date": request.GET.get("end_date", ""),
-                "current_work_status": request.GET.get("work_status", ""),
-                "current_updated_by": request.GET.get("updated_by", ""),
-                "staff_list": get_assignable_users(),
-                "status_choices": ORDER_REQUEST_STATUS.choices,
-                "work_status_choices": ORDER_REQUEST_WORK_STATUS.choices,
-            }
-            return render(request, "db_order_request/partial/partial_order_request_list.html", context)
+    def post(self, request, pk):
+        order_request = get_object_or_404(OrderRequest, pk=pk)
+        user_id = request.POST.get("work_assign")
+        assigned_user = None
 
-        return redirect("order_request_detail", id=pk)
+        if user_id:
+            assigned_user = get_assignable_users().filter(id=user_id).first()
+            if assigned_user is None:
+                messages.error(request, "Invalid user.")
+                return render_request_list_after_update(request, pk)
+
+        order_request.work_assign = assigned_user
+        order_request.updated_by = request.user
+        order_request.save()
+
+        name = (assigned_user.get_full_name() or assigned_user.username) if assigned_user else "Not Assigned"
+        OrderActivityLog.log(
+            action=f"Assigned user changed to {name}",
+            order_request=order_request,
+            user=request.user,
+        )
+        messages.success(request, "Assigned user updated.")
+
+        return render_request_list_after_update(request, pk)
+
+
+class UpdateOrderRequestSourceView(LoginRequiredMixin, View):
+    login_url = "admin_login"
+
+    def post(self, request, pk):
+        order_request = get_object_or_404(OrderRequest, pk=pk)
+        source = request.POST.get("source")
+
+        if source not in [x[0] for x in ORDER_SOURCE.choices]:
+            messages.error(request, "Invalid source.")
+        else:
+            order_request.source = source
+            order_request.updated_by = request.user
+            order_request.save()
+
+            OrderActivityLog.log(
+                action=f"Source changed to {source}",
+                order_request=order_request,
+                user=request.user,
+            )
+            messages.success(request, "Source updated.")
+
+        return render_request_list_after_update(request, pk)
 
 
 class OrderRequestDeleteView(LoginRequiredMixin, View):

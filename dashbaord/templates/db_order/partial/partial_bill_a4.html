@@ -1,5 +1,7 @@
 
-{% load static %}
+{% load static pad_tags %}
+{% get_pad 'invoice' as pad %}
+{% include 'db_pad/pad_style.html' %}
 <style>
     .main-content {
         width: 100%;
@@ -33,10 +35,10 @@
         }
     }
 
-    @page {
+    {% if not pad %}@page {
         size: A4;
         margin: 25mm 15mm 15mm 15mm;
-    }
+    }{% endif %}
 
     .table>:not(caption)>*>* {
         color: black !important;
@@ -82,14 +84,15 @@
 </style>
 
 <body id="invoice-body">
+    {% include 'db_pad/pad_open.html' %}
     <div class="main-content">
         <div class="card radius-10 bill-card" style="color: black; background: white; position: relative;">
             <div class="bill-watermark">{{ brand_name }}</div>
-            <div class="card-header py-4 text-center border-bottom" style="border-color: #ddd !important;">
+            {% if not pad or not pad.hide_default_header %}<div class="card-header py-4 text-center border-bottom" style="border-color: #ddd !important;">
                 <img src="{% static 'dashboard_assets/images/logo2.jpg' %}" alt="{{ brand_name }}" style="height: 48px; margin-bottom: 10px;">
                 <h4 class="mb-0" style="color: black; letter-spacing: 1px;">{{ brand_name }}</h4>
                 <p class="mb-0 text-muted" style="color: #555 !important; font-size: 13px;">Official Bill / Cash Memo</p>
-            </div>
+            </div>{% elif pad %}<div class="text-center pt-1 pb-2"><b style="letter-spacing:1px;">BILL / CASH MEMO</b></div>{% endif %}
             <div class="card-header py-2">
                 <div class="row row-cols-2 row-cols-lg-2">
                     <div class="col">
@@ -130,7 +133,7 @@
                 </div>
             </div>
 
-            <div class="card-footer py-3 bg-transparent">
+            {% if not pad %}<div class="card-footer py-3 bg-transparent">
                 <p class="text-center mb-2">
                     THANK YOU FOR YOUR BUSINESS
                 </p>
@@ -139,9 +142,10 @@
                     {% if brand_phone %}<span class=""><i class="bi bi-telephone-fill"></i> T:{{ brand_phone }}</span>{% endif %}
                     <span class=""><i class="bi bi-envelope-fill"></i> {{ brand_email }}</span>
                 </p>
-            </div>
+            </div>{% endif %}
         </div>
     </div>
+    {% include 'db_pad/pad_close.html' %}
     <section class="agency-bottom-content d-print-none" id="agency_bottom" style="background: #fec219;">
         <div class="container">
             <div class="invo-buttons-wrap">
