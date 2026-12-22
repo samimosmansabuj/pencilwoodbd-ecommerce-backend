@@ -17,7 +17,7 @@ from authentication.models import CourierCheckSettings
 from authentication.utils import normalize_bd_phone
 from pencilwoodbd.choices import USER_TYPE
 
-from .models import Order
+from .models import Order, OrderRequest
 
 import os
 import requests
@@ -498,6 +498,67 @@ class OrderShortDetailView(LoginRequiredMixin, View):
                 "shipment":         shipment_data,
             }
         })
+
+
+class OrderRequestShortDetailView(LoginRequiredMixin, View):
+    def get(self, request, pk, *args, **kwargs):
+        order_request = get_object_or_404(
+            OrderRequest.objects.select_related("customer", "work_assign", "updated_by")
+                                .prefetch_related("request_items__product", "request_items__variant"),
+            pk=pk,
+        )
+        customer = order_request.customer
+
+        items = []
+        for item in order_request.request_items.all():
+            attrs = (item.variant.attributes if item.variant and item.variant.attributes else {}) or {}
+            items.append({
+                "name":           item.product_name or (item.product.name if item.product else ""),
+                "sku":            item.sku or "",
+                "variant":        " / ".join(f"{k}: {attrs[k]}" for k in sorted(attrs)),
+                "qty":            item.quantity,
+                "unit_price":     float(item.price or 0),
+                "discount_price": float(item.discount_price or 0),
+                "item_total":     float(item.discount_total_price or item.current_total or 0),
+            })
+
+        advance = float(order_request.advance_amount or 0)
+        total = float(order_request.total_cost or 0)
+
+        return JsonResponse({
+            "success": True,
+            "order": {
+                "id":               order_request.id,
+                "order_id":         f"REQ-{order_request.id}",
+                "status":           order_request.status,
+                "work_status":      order_request.get_work_status_display(),
+                "source":           order_request.source or "",
+                "is_urgent":        order_request.is_urgent,
+                "sample_given":     order_request.sample_given,
+                "design_file":      order_request.design_file.url if order_request.design_file else "",
+                "payment_type":     order_request.payment_type or "",
+                "delivery_type":    order_request.delivery_type or "",
+                "delivery_date":    str(order_request.delivery_date) if order_request.delivery_date else "",
+                "note":             order_request.note or "",
+                "special_instructions": order_request.special_instructions or "",
+                "work_assign":      (order_request.work_assign.get_full_name() or order_request.work_assign.username) if order_request.work_assign else "",
+                "total_cost":       total,
+                "shipping_total":   float(order_request.shipping_total or 0),
+                "advance_amount":   advance,
+                "due_amount":       max(total - advance, 0),
+                "customer_name":    order_request.display_customer_name,
+                "customer_company": order_request.display_company,
+                "customer_phone":   customer.phone if customer else "",
+                "customer_email":   order_request.display_email,
+                "shipping_address": order_request.shipping_address or "",
+                "district":         order_request.district or "",
+                "created_at":       order_request.created_at.strftime("%d %b %Y, %I:%M %p") if order_request.created_at else "",
+                "updated_at":       order_request.updated_at.strftime("%d %b %Y, %I:%M %p") if order_request.updated_at else "",
+                "updated_by":       (order_request.updated_by.get_full_name() or order_request.updated_by.username) if order_request.updated_by else "",
+                "items":            items,
+            },
+        })
+
 
 class OrderRefreshView(LoginRequiredMixin, View):
     def post(self, request, order_id, *args, **kwargs):

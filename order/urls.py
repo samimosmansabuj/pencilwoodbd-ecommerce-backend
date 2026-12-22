@@ -1,5 +1,5 @@
 from django.urls import path
-from .export_views import OrderExportCSVView, OrderProductRequirementView, OrderShortDetailView, BDCourierCheck, OrderRefreshView
+from .export_views import OrderExportCSVView, OrderProductRequirementView, OrderShortDetailView, OrderRequestShortDetailView, BDCourierCheck, OrderRefreshView
 from .api_views import (
     DeliveryOptionListAPIView, 
      
@@ -21,10 +21,10 @@ from .views import (
     OrderBulkActionView,
     OrderDefaultAssigneeView,
     AddOrderRequestView, OrderRequestListView, OrderRequestDetailView,
-    ApproveOrderRequestView, RejectOrderRequestView, UpdateOrderRequestWorkStatusView,
+    ApproveOrderRequestView, RejectOrderRequestView, UpdateOrderRequestWorkStatusView, UpdateOrderRequestAssignView, UpdateOrderRequestSourceView,
     OrderRequestStatusUpdateView,
     TelegramBotSettingsView, delete_telegram_bot_config, toggle_telegram_bot_active,
-    OrderTokenPrintView, OrderBulkInvoicePrintView, OrderBulkTokenPrintView, OrderPathaoParcelSubmitView,
+    OrderTokenPrintView, OrderBulkInvoicePrintView,  OrderBulkTokenPrintView, OrderPathaoParcelSubmitView,
     OrderUrgentToggleView, ConfirmOrderRequestView,OrderAttemptListView, 
     OrderAttemptDetailView, OrderAttemptDeleteView, OrderAttemptStatusUpdateView,
 )
@@ -67,6 +67,9 @@ urlpatterns = [
     path("order-request/<int:pk>/confirm/", ConfirmOrderRequestView.as_view(), name="confirm_order_request"),
     path("order-request/<int:pk>/reject/", RejectOrderRequestView.as_view(), name="reject_order_request"),
     path("order-request/<int:pk>/work-status/", UpdateOrderRequestWorkStatusView.as_view(), name="update_order_request_work_status"),
+    path("order-request/<int:pk>/assign/", UpdateOrderRequestAssignView.as_view(), name="update_order_request_assign"),
+    path("order-request/<int:pk>/source/", UpdateOrderRequestSourceView.as_view(), name="update_order_request_source"),
+    path("order-request/<int:pk>/short-detail/", OrderRequestShortDetailView.as_view(), name="order_request_short_detail"),
     path('order-request/<int:pk>/update-status/', OrderRequestStatusUpdateView.as_view(), name='order_request_status_update'),
 
     # ----------------- Dashboard: Order Attempts -----------------

@@ -133,6 +133,236 @@
                 </div>
             </div>
 
+            {% if color_theme_enabled %}
+            <div class="card" id="productColorCard" data-suggest-url="{% url 'product_theme_suggest' %}"
+                 data-primary="{% if product %}{{ product.theme_primary }}{% endif %}" data-secondary="{% if product %}{{ product.theme_secondary }}{% endif %}"
+                 data-highlight="{% if product %}{{ product.theme_highlight }}{% endif %}" data-background="{% if product %}{{ product.theme_background }}{% endif %}">
+                <div class="card-body">
+                    <h5 class="mb-3"><i class="bi bi-palette me-2"></i>Product Colors</h5>
+                    <div id="productColorHost"></div>
+                </div>
+            </div>
+            <script>
+            window.pwColorMount = function (host, cfg) {
+                var HEX = /^#[0-9a-fA-F]{6}$/;
+                var FIELDS = [
+                    ["primary", "Top color", "Top glow, buttons, links"],
+                    ["secondary", "Bottom color", "Bottom glow. The middle blends both"],
+                    ["highlight", "Highlight", "Ticker bar, offer boxes, selected options"],
+                    ["background", "Background", "Page base. Text color is set automatically"]
+                ];
+                var DEFAULTS = { primary: "#17B3A3", secondary: "#D9B26F", highlight: "#D9B26F", background: "#004F52" };
+                var state = { mode: cfg.mode, colors: { primary: "", secondary: "", highlight: "", background: "" } };
+                Object.keys(state.colors).forEach(function (k) { state.colors[k] = (cfg.colors && cfg.colors[k]) || ""; });
+                var request = 0, lastKey = "";
+
+                function norm(v) { v = (v || "").trim(); if (v && v.charAt(0) !== "#") v = "#" + v; return v; }
+                function valid(v) { v = norm(v); return HEX.test(v) ? v.toUpperCase() : ""; }
+                function cookie(n) {
+                    var m = document.cookie.split(";").map(function (c) { return c.trim(); }).find(function (c) { return c.indexOf(n + "=") === 0; });
+                    return m ? decodeURIComponent(m.substring(n.length + 1)) : "";
+                }
+                function lum(h) {
+                    return [1, 3, 5].map(function (i) { var c = parseInt(h.substr(i, 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); })
+                        .reduce(function (s, c, i) { return s + c * [0.2126, 0.7152, 0.0722][i]; }, 0);
+                }
+                function toHsl(h) {
+                    var c = [1, 3, 5].map(function (i) { return parseInt(h.substr(i, 2), 16) / 255; });
+                    var mx = Math.max(c[0], c[1], c[2]), mn = Math.min(c[0], c[1], c[2]), l = (mx + mn) / 2, s = 0, hh = 0;
+                    if (mx !== mn) {
+                        var d = mx - mn;
+                        s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+                        hh = mx === c[0] ? (c[1] - c[2]) / d + (c[1] < c[2] ? 6 : 0) : mx === c[1] ? (c[2] - c[0]) / d + 2 : (c[0] - c[1]) / d + 4;
+                        hh /= 6;
+                    }
+                    return [hh, s, l];
+                }
+                function fromHsl(a) {
+                    var h = a[0], s = a[1], l = a[2];
+                    function f(p, q, t) { if (t < 0) t += 1; if (t > 1) t -= 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; }
+                    var q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+                    var rgb = s === 0 ? [l, l, l] : [f(p, q, h + 1 / 3), f(p, q, h), f(p, q, h - 1 / 3)];
+                    return "#" + rgb.map(function (v) { v = Math.round(v * 255); return (v < 16 ? "0" : "") + v.toString(16); }).join("").toUpperCase();
+                }
+
+                var modeButtons = cfg.modes.map(function (m) { return '<button type="button" class="btn btn-outline-primary" data-mode="' + m[0] + '">' + m[1] + '</button>'; }).join("");
+                function fieldHtml(f) {
+                    var name = cfg.names ? ' name="' + cfg.names[f[0]] + '"' : "";
+                    return '<div class="col-12 col-md-6"><label class="form-label mb-0">' + f[1] + '</label><div class="text-secondary small mb-1">' + f[2] + '</div>' +
+                        '<div class="input-group"><input type="color" class="form-control form-control-color" data-pick="' + f[0] + '">' +
+                        '<input type="text" class="form-control" maxlength="7" autocomplete="off" data-hex="' + f[0] + '"' + name + '>' +
+                        '<button type="button" class="btn btn-outline-secondary" data-clear="' + f[0] + '">&times;</button></div></div>';
+                }
+                host.innerHTML =
+                    '<div class="btn-group btn-group-sm mb-3 flex-wrap">' + modeButtons + '</div>' +
+                    '<div class="small text-secondary mb-2" data-status hidden></div>' +
+                    '<div data-fields><div class="row g-3">' + fieldHtml(FIELDS[0]) + fieldHtml(FIELDS[1]) + '</div>' +
+                    '<div class="small text-secondary mt-3 mb-1">Optional</div><div class="row g-3">' + fieldHtml(FIELDS[2]) + fieldHtml(FIELDS[3]) + '</div>' +
+                    '<div class="rounded-3 overflow-hidden position-relative mt-3" data-pv="box" style="height:150px;">' +
+                    '<div class="px-3 py-1 small fw-semibold text-center position-relative" data-pv="bar" style="z-index:2;">Offer</div>' +
+                    '<div class="position-absolute" data-pv="glow1" style="left:-30px;top:20px;width:120px;height:120px;border-radius:50%;filter:blur(30px);opacity:.6;"></div>' +
+                    '<div class="position-absolute" data-pv="glow2" style="right:-30px;bottom:-30px;width:110px;height:110px;border-radius:50%;filter:blur(30px);opacity:.6;"></div>' +
+                    '<div class="position-relative p-3" style="z-index:2;"><div class="fw-semibold" data-pv="title">Product name</div><div class="small mb-2" data-pv="text">Price and details</div>' +
+                    '<span class="badge rounded-pill px-3 py-2" data-pv="btn">Add to cart</span></div></div></div>';
+
+                function q(sel) { return host.querySelector(sel); }
+                var fieldsEl = q("[data-fields]"), statusEl = q("[data-status]");
+
+                function say(text) { statusEl.textContent = text || ""; statusEl.hidden = !text; }
+                function pv(k) { return q('[data-pv="' + k + '"]'); }
+                function paintPreview() {
+                    var P = valid(state.colors.primary) || DEFAULTS.primary, h = toHsl(P);
+                    var S = valid(state.colors.secondary) || fromHsl([(h[0] + 0.1) % 1, Math.max(h[1] * 0.85, 0.55), 0.6]);
+                    var HL = valid(state.colors.highlight) || S;
+                    var BG = valid(state.colors.background) || fromHsl([h[0], h[1] < 0.15 ? h[1] : Math.max(0.5, Math.min(0.95, h[1])), 0.16]);
+                    var text = lum(BG) > 0.4 ? "#111111" : "#F4F4F4";
+                    pv("box").style.background = BG;
+                    pv("glow1").style.background = P;
+                    pv("glow2").style.background = S;
+                    pv("bar").style.background = HL;
+                    pv("bar").style.color = lum(HL) > 0.4 ? "#111111" : "#FFFFFF";
+                    pv("title").style.color = text;
+                    pv("text").style.color = text;
+                    pv("btn").style.background = P;
+                    pv("btn").style.color = lum(P) > 0.4 ? "#111111" : "#FFFFFF";
+                }
+                function paintInputs() {
+                    FIELDS.forEach(function (f) {
+                        q('[data-hex="' + f[0] + '"]').value = state.colors[f[0]];
+                        q('[data-pick="' + f[0] + '"]').value = valid(state.colors[f[0]]) || DEFAULTS[f[0]];
+                    });
+                    paintPreview();
+                }
+                function paintModes() {
+                    host.querySelectorAll("[data-mode]").forEach(function (b) { b.classList.toggle("active", b.dataset.mode === state.mode); });
+                    fieldsEl.hidden = state.mode === "inherit" || state.mode === "normal";
+                }
+                function changed() { if (cfg.onChange) cfg.onChange(api.getState()); }
+
+                function suggest() {
+                    var src = cfg.source ? cfg.source() : null;
+                    if (!src) { say("Add a product image first."); return; }
+                    lastKey = src.key;
+                    var body = new FormData();
+                    if (src.file) body.append("image", src.file); else body.append("image_id", src.id);
+                    var ticket = ++request;
+                    say("Reading image...");
+                    fetch(cfg.suggestUrl, { method: "POST", headers: { "X-CSRFToken": cookie("csrftoken") }, body: body })
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) {
+                            if (ticket !== request || state.mode !== "auto") return;
+                            if (!d.success) { say(d.message || "Could not suggest colors."); return; }
+                            FIELDS.forEach(function (f) { state.colors[f[0]] = d[f[0]] || ""; });
+                            paintInputs();
+                            changed();
+                            say("Suggested from the image. Change any color to keep your own.");
+                        })
+                        .catch(function () { if (ticket === request) say("Could not suggest colors."); });
+                }
+
+                function setMode(next) {
+                    state.mode = next;
+                    paintModes();
+                    if (next === "inherit" || next === "normal") {
+                        request++;
+                        FIELDS.forEach(function (f) { state.colors[f[0]] = ""; });
+                        paintInputs();
+                        say("");
+                        lastKey = "";
+                    } else if (next === "auto") suggest();
+                    else say("");
+                    changed();
+                }
+
+                host.addEventListener("click", function (e) {
+                    var m = e.target.closest("[data-mode]");
+                    if (m) { setMode(m.dataset.mode); return; }
+                    var c = e.target.closest("[data-clear]");
+                    if (!c) return;
+                    state.colors[c.dataset.clear] = "";
+                    if (state.mode === "auto") { state.mode = "custom"; paintModes(); }
+                    paintInputs();
+                    changed();
+                });
+                host.addEventListener("input", function (e) {
+                    var pick = e.target.closest("[data-pick]"), hex = e.target.closest("[data-hex]");
+                    if (!pick && !hex) return;
+                    var k = (pick || hex).dataset.pick || (pick || hex).dataset.hex;
+                    if (pick) { state.colors[k] = pick.value.toUpperCase(); q('[data-hex="' + k + '"]').value = state.colors[k]; }
+                    else {
+                        state.colors[k] = valid(hex.value);
+                        if (state.colors[k]) q('[data-pick="' + k + '"]').value = state.colors[k];
+                    }
+                    if (state.mode === "auto") { state.mode = "custom"; paintModes(); }
+                    paintPreview();
+                    changed();
+                });
+                host.addEventListener("focusout", function (e) {
+                    var hex = e.target.closest("[data-hex]");
+                    if (!hex) return;
+                    hex.value = valid(hex.value);
+                    state.colors[hex.dataset.hex] = hex.value;
+                    paintPreview();
+                });
+
+                var api = {
+                    getState: function () {
+                        var colors = {};
+                        FIELDS.forEach(function (f) { colors[f[0]] = valid(state.colors[f[0]]); });
+                        var mode = state.mode === "auto" ? "custom" : state.mode;
+                        return { mode: mode, colors: colors };
+                    },
+                    imagesChanged: function () {
+                        if (state.mode !== "auto") return;
+                        var src = cfg.source ? cfg.source() : null;
+                        if (src && src.key !== lastKey) suggest();
+                    }
+                };
+                paintInputs();
+                paintModes();
+                return api;
+            };
+
+            window.pwProductImageSource = function () {
+                var input = document.getElementById("pw_image_input");
+                var idx = document.getElementById("pw_primary_image_index");
+                var files = input && input.files ? Array.prototype.slice.call(input.files) : [];
+                if (files.length) {
+                    var f = files[parseInt(idx && idx.value, 10) || 0] || files[0];
+                    return { key: f.name + ":" + f.size + ":" + f.lastModified, file: f };
+                }
+                var ex = document.getElementById("pw_existing_primary_image_id");
+                var id = ex && ex.value;
+                if (!id) {
+                    var thumb = document.querySelector(".pw-existing-image-thumb");
+                    id = thumb ? thumb.dataset.imageId : "";
+                }
+                return id ? { key: "id:" + id, id: id } : null;
+            };
+
+            (function () {
+                var card = document.getElementById("productColorCard");
+                if (!card || card.dataset.bound) return;
+                card.dataset.bound = "1";
+                var colors = { primary: card.dataset.primary, secondary: card.dataset.secondary, highlight: card.dataset.highlight, background: card.dataset.background };
+                var any = Object.keys(colors).some(function (k) { return !!colors[k]; });
+                var mounted = window.pwColorMount(document.getElementById("productColorHost"), {
+                    modes: [["normal", "Normal"], ["auto", "Auto from image"], ["custom", "Custom"]],
+                    mode: any ? "custom" : "normal",
+                    colors: colors,
+                    names: { primary: "theme_primary", secondary: "theme_secondary", highlight: "theme_highlight", background: "theme_background" },
+                    suggestUrl: card.dataset.suggestUrl,
+                    source: window.pwProductImageSource
+                });
+                var timer = null;
+                function onImages() { clearTimeout(timer); timer = setTimeout(mounted.imagesChanged, 250); }
+                var previewBox = document.getElementById("pw_new_image_preview");
+                if (previewBox) new MutationObserver(onImages).observe(previewBox, { childList: true });
+                document.querySelectorAll(".pw-existing-thumb-img").forEach(function (img) { img.addEventListener("click", onImages); });
+            })();
+            </script>
+            {% endif %}
+
             <!-- Customization (Standard / Customized) -->
             <div class="card">
                 <div class="card-body">
@@ -1191,6 +1421,17 @@
         })();
 
         var variantDetailsState = { modal: null, tr: null, fields: [] };
+        var colorThemeOn = {% if color_theme_enabled %}true{% else %}false{% endif %};
+        var variantTheme = null;
+        var themeSuggestUrl = "{% url 'product_theme_suggest' %}";
+
+        function variantImageSource(tr) {
+            var files = variantFiles[tr.__imageUid] || [];
+            if (files.length) return { key: files[0].name + ":" + files[0].size + ":" + files[0].lastModified, file: files[0] };
+            var kept = (tr.__existingImages || []).filter(function (img) { return !deletedVariantImageIds[img.id]; });
+            if (kept.length) return { key: "id:" + kept[0].id, id: kept[0].id };
+            return window.pwProductImageSource ? window.pwProductImageSource() : null;
+        }
 
         function vdEsc(v) {
             return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -1203,12 +1444,14 @@
                 '<div class="modal fade" id="pw_variant_details_modal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">' +
                 '<div class="modal-header"><h5 class="modal-title">Variant details</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
                 '<div class="modal-body">' +
-                '<div class="mb-3"><label class="form-label">Display name</label><input type="text" class="form-control" id="pw_vd_title" maxlength="150" placeholder="Shown on the landing page for this variant"></div>' +
+                '<div class="mb-3"><label class="form-label">Display name</label><input type="text" class="form-control" id="pw_vd_title" maxlength="150" placeholder="Shown on the product page when this variant is selected (blank = product name)"></div>' +
+                '<div class="mb-3"><label class="form-label">Short description (highlights)</label><textarea class="form-control" id="pw_vd_short" rows="3" maxlength="1000" placeholder="One highlight per line. Blank = product short description"></textarea></div>' +
                 '<div class="mb-3"><label class="form-label">Details</label><textarea class="form-control" id="pw_vd_desc" rows="3" maxlength="2000"></textarea></div>' +
                 '<h6 class="mb-1">Customization fields for this variant</h6>' +
                 '<p class="small text-muted">Leave empty to use the product-level customization fields.</p>' +
                 '<div id="pw_vd_fields" class="d-grid gap-2"></div>' +
                 '<button type="button" class="btn btn-sm btn-outline-primary mt-2" id="pw_vd_add"><i class="bi bi-plus-lg"></i> Add field</button>' +
+                (colorThemeOn ? '<hr><h6 class="mb-2">Colors</h6><div id="pw_vd_theme"></div>' : '') +
                 '</div>' +
                 '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-dark" id="pw_vd_save">Save</button></div>' +
                 '</div></div></div>';
@@ -1225,8 +1468,11 @@
             document.getElementById("pw_vd_save").addEventListener("click", function () {
                 var tr = variantDetailsState.tr;
                 if (!tr) return;
+                var prevTheme = tr.__details.theme;
                 tr.__details = {
+                    theme: variantTheme ? variantTheme.getState() : prevTheme,
                     title: document.getElementById("pw_vd_title").value.trim(),
+                    short_description: document.getElementById("pw_vd_short").value.trim(),
                     description: document.getElementById("pw_vd_desc").value.trim(),
                     fields: variantDetailsState.fields.filter(function (f) { return (f.label || "").trim(); }).map(function (f) {
                         return {
@@ -1291,8 +1537,20 @@
             variantDetailsState.tr = tr;
             variantDetailsState.fields = JSON.parse(JSON.stringify(tr.__details.fields || []));
             document.getElementById("pw_vd_title").value = tr.__details.title || "";
+            document.getElementById("pw_vd_short").value = tr.__details.short_description || "";
             document.getElementById("pw_vd_desc").value = tr.__details.description || "";
             renderVariantFields();
+            variantTheme = null;
+            if (colorThemeOn && window.pwColorMount) {
+                var saved = tr.__details.theme;
+                variantTheme = window.pwColorMount(document.getElementById("pw_vd_theme"), {
+                    modes: [["inherit", "Same as product"], ["normal", "Normal"], ["auto", "Auto from image"], ["custom", "Custom"]],
+                    mode: saved.mode,
+                    colors: saved.colors,
+                    suggestUrl: themeSuggestUrl,
+                    source: function () { return variantImageSource(tr); }
+                });
+            }
             variantDetailsState.modal.show();
         }
 
@@ -1329,12 +1587,23 @@
 
             tr.__details = {
                 title: existing && existing.title ? existing.title : "",
+                short_description: existing && existing.short_description ? existing.short_description : "",
                 description: existing && existing.description ? existing.description : "",
-                fields: existing && Array.isArray(existing.customization_fields) ? existing.customization_fields : []
+                fields: existing && Array.isArray(existing.customization_fields) ? existing.customization_fields : [],
+                theme: {
+                    mode: existing && existing.theme_mode ? existing.theme_mode : "inherit",
+                    colors: {
+                        primary: existing && existing.theme_primary || "",
+                        secondary: existing && existing.theme_secondary || "",
+                        highlight: existing && existing.theme_highlight || "",
+                        background: existing && existing.theme_background || ""
+                    }
+                }
             };
+            tr.__existingImages = existing && existing.images ? existing.images : [];
             var detailsBtn = tr.querySelector(".pw-var-details");
             var paintDetailsBtn = function () {
-                var filled = tr.__details.title || tr.__details.description || tr.__details.fields.length;
+                var filled = tr.__details.title || tr.__details.short_description || tr.__details.description || tr.__details.fields.length || (colorThemeOn && tr.__details.theme.mode !== "inherit");
                 detailsBtn.classList.toggle("btn-dark", !!filled);
                 detailsBtn.classList.toggle("btn-outline-secondary", !filled);
             };
@@ -1357,10 +1626,19 @@
                     is_active: tr.querySelector(".pw-active-toggle").checked,
                     is_default: tr.querySelector(".pw-default-radio").checked,
                     title: tr.__details.title,
+                    short_description: tr.__details.short_description,
                     description: tr.__details.description,
                     customization_fields: tr.__details.fields,
                     image_key: "vimg_" + imageUid
                 };
+                if (colorThemeOn) {
+                    var th = tr.__details.theme;
+                    payload.theme_mode = th.mode;
+                    payload.theme_primary = th.colors.primary;
+                    payload.theme_secondary = th.colors.secondary;
+                    payload.theme_highlight = th.colors.highlight;
+                    payload.theme_background = th.colors.background;
+                }
                 if (variantId) payload.id = variantId;
                 tr.querySelector(".pw-variant-hidden").value = JSON.stringify(payload);
             };

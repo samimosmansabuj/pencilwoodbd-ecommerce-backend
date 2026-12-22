@@ -1,14 +1,25 @@
+from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from django.shortcuts import redirect, render, get_object_or_404
 from django.http import JsonResponse
 from django.views import View
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.files.base import ContentFile
 from django.db import transaction
 from product.models import ProductVideo, Category
 from site_app.models import ShowcaseMedia, HomeSection, About_WhyChooseUs
 
+import io
 import json as pyjson
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pypdfium2 as pdfium
+from PIL import Image, ImageOps
 
 from django.contrib import messages
 from django.core.paginator import Paginator
@@ -21,7 +32,7 @@ from pencilwoodbd.choices import USER_TYPE, STATUS, DELIVERY_COUNT_MODE, DELIVER
 
 from .bd_districts import BD_DISTRICTS, SYSTEM_DEFAULT_DELIVERY_CHARGE
 from .models import (
-    HomeSlider, SiteDeliveryChargeConfig, FooterTagLink, SocialLink, NavMenuLink,
+    BusinessPad, HomeSlider, SiteDeliveryChargeConfig, FooterTagLink, SocialLink, NavMenuLink,
     NewsFeed, Todo, Reminder, MaintenanceCost, DailyProfit, InvoiceColorConfig,
     AboutUs, ContactInformation, RefundPolicy, TermsAndCondition, PrivacyPolicy,
 )
@@ -1429,3 +1440,158 @@ class OrderOTPSettingsView(LoginRequiredMixin, View):
         data = self._payload(cfg)
         data["message"] = "Order OTP settings saved."
         return JsonResponse(data)
+
+
+# ----------------- BUSINESS PAD (Quotation / Invoice letterhead) -----------------
+
+class BusinessPadSettingsView(LoginRequiredMixin, View):
+    login_url = "admin_login"
+    MAX_IMAGE_BYTES = 20 * 1024 * 1024
+    MAX_MARGIN_MM = 200
+    OFFICE_EXTENSIONS = (".doc", ".docx", ".odt", ".rtf", ".ppt", ".pptx", ".odp", ".xls", ".xlsx", ".ods")
+
+    def get(self, request):
+        context = {"pads": [BusinessPad.get_for(value) for value, _label in BusinessPad._meta.get_field("doc_type").choices]}
+
+        if request.htmx:
+            return render(request, "db_settings/partial/partial_business_pad_settings.html", context)
+
+        return render(request, "db_settings/business_pad_settings.html", context)
+
+    @staticmethod
+    def _margin(raw, fallback):
+        try:
+            value = Decimal(str(raw).strip())
+        except (InvalidOperation, ValueError):
+            return fallback
+        return min(max(value, Decimal("0")), Decimal(BusinessPadSettingsView.MAX_MARGIN_MM)).quantize(Decimal("0.1"))
+
+    @staticmethod
+    def _pdf_to_image(pdf_bytes):
+        pdf = pdfium.PdfDocument(pdf_bytes)
+        image = pdf[0].render(scale=200 / 72).to_pil().convert("RGB")
+        return image, len(pdf)
+
+    @staticmethod
+    def _find_libreoffice():
+        found = shutil.which("soffice") or shutil.which("libreoffice")
+        if found:
+            return found
+        for folder in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+            candidate = Path(folder or "") / "LibreOffice" / "program" / "soffice.exe"
+            if folder and candidate.exists():
+                return str(candidate)
+        return None
+
+    def _office_to_pdf_bytes(self, upload):
+        soffice = self._find_libreoffice()
+        if not soffice:
+            raise FileNotFoundError("LibreOffice not found")
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / f"pad{Path(upload.name).suffix.lower()}"
+            source.write_bytes(upload.read())
+            subprocess.run(
+                [soffice, "--headless", "--convert-to", "pdf", "--outdir", tmp, str(source)],
+                check=True, capture_output=True, timeout=90,
+            )
+            return (Path(tmp) / "pad.pdf").read_bytes()
+
+    @staticmethod
+    def _flatten(image):
+        image = ImageOps.exif_transpose(image)
+        if image.mode in ("RGBA", "LA", "P"):
+            image = image.convert("RGBA")
+            background = Image.new("RGB", image.size, "white")
+            background.paste(image, mask=image.getchannel("A"))
+            return background
+        return image.convert("RGB")
+
+    def _prepare_pad_file(self, request, upload):
+        if upload.size > self.MAX_IMAGE_BYTES:
+            messages.error(request, "Pad file is too large (max 20 MB).")
+            return None
+
+        head = upload.read(5)
+        upload.seek(0)
+        extension = Path(upload.name).suffix.lower()
+        as_jpeg = False
+
+        try:
+            if head == b"%PDF-" or extension in self.OFFICE_EXTENSIONS:
+                pdf_bytes = upload.read() if head == b"%PDF-" else self._office_to_pdf_bytes(upload)
+                image, pages = self._pdf_to_image(pdf_bytes)
+                if pages > 1:
+                    messages.info(request, "Only the first page is used as the pad.")
+            else:
+                source = Image.open(upload)
+                as_jpeg = (source.format or "").upper() == "JPEG"
+                source.load()
+                image = self._flatten(source)
+        except FileNotFoundError:
+            messages.error(
+                request,
+                "Word/Office files need LibreOffice installed on the server. "
+                "Please save the pad as PDF or an image, or install LibreOffice.",
+            )
+            return None
+        except Exception:
+            messages.error(request, "Could not read this file. Please upload a PDF, Word file or an image (JPG, PNG, WEBP, etc.).")
+            return None
+
+        if abs(image.height / image.width - 297 / 210) > 0.03:
+            messages.warning(request, "This pad is not A4 proportion, so it will be stretched to fit the page.")
+
+        buffer = io.BytesIO()
+        if as_jpeg:
+            image.save(buffer, "JPEG", quality=92)
+            return ContentFile(buffer.getvalue(), name="pad.jpg")
+        image.save(buffer, "PNG", optimize=True)
+        return ContentFile(buffer.getvalue(), name="pad.png")
+
+    def post(self, request):
+        pad = get_object_or_404(BusinessPad, doc_type=request.POST.get("doc_type"))
+        label = pad.get_doc_type_display()
+
+        if request.POST.get("action") == "remove_image":
+            if pad.image:
+                pad.image.delete(save=False)
+            pad.image = None
+            pad.save()
+            messages.success(request, f"{label} pad removed.")
+            return redirect("business_pad_settings")
+
+        upload = request.FILES.get("image")
+        if upload:
+            upload = self._prepare_pad_file(request, upload)
+            if upload is None:
+                return redirect("business_pad_settings")
+
+        pad.is_enabled = request.POST.get("is_enabled") == "on"
+        pad.hide_default_header = request.POST.get("hide_default_header") == "on"
+        pad.margin_top = self._margin(request.POST.get("margin_top"), pad.margin_top)
+        pad.margin_right = self._margin(request.POST.get("margin_right"), pad.margin_right)
+        pad.margin_bottom = self._margin(request.POST.get("margin_bottom"), pad.margin_bottom)
+        pad.margin_left = self._margin(request.POST.get("margin_left"), pad.margin_left)
+        if pad.margin_top + pad.margin_bottom > 250 or pad.margin_left + pad.margin_right > 150:
+            messages.error(request, "Margins are too large - there would be no room left for the content.")
+            return redirect("business_pad_settings")
+
+        if upload:
+            if pad.image:
+                pad.image.delete(save=False)
+            pad.image = upload
+        pad.save()
+
+        if upload and request.POST.get("apply_all") == "on":
+            data = pad.image.read()
+            pad.image.close()
+            ext = pad.image.name.rsplit(".", 1)[-1].lower()
+            for other in BusinessPad.objects.exclude(pk=pad.pk):
+                if other.image:
+                    other.image.delete(save=False)
+                other.image.save(f"{other.doc_type}-pad.{ext}", ContentFile(data), save=False)
+                other.save()
+            messages.success(request, f"{label} pad saved and the same pad image is now used for Quotation and Invoice.")
+        else:
+            messages.success(request, f"{label} pad settings saved.")
+        return redirect("business_pad_settings")

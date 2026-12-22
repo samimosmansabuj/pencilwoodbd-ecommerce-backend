@@ -1,10 +1,12 @@
 {% extends 'dashboard.html' %}
-{% load static %}
+{% load static pad_tags %}
 
 {% block page_title %}
 <title>Order #{{ order.order_id }} | {{ brand_name }}</title>{% endblock page_title %}
 
 {% block for_invoice %}
+{% get_pad 'invoice' as pad %}
+{% include 'db_pad/pad_style.html' %}
 <style>
     .main-content {
         width: 100%;
@@ -39,10 +41,10 @@
         }
     }
 
-    @page {
+    {% if not pad %}@page {
         size: A4;
         margin: 12mm;
-    }
+    }{% endif %}
 
     .table>:not(caption)>*>* {
         color: black !important;
@@ -50,6 +52,7 @@
 </style>
 
 <body id="invoice-body">
+    {% include 'db_pad/pad_open.html' %}
     {% for order in orders %}
     <div class="invoice-page">
 
@@ -58,11 +61,11 @@
         <div class="card radius-10"
             style="color: black; background: white;">
 
-            <div class="card-header py-3">
+            {% if not pad or not pad.hide_default_header %}<div class="card-header py-3">
                 <h5 class="mb-0" style="color: black;">
                     {{ brand_name }}
                 </h5>
-            </div>
+            </div>{% endif %}
 
             <div class="card-header py-2">
                 <div class="row row-cols-2">
@@ -99,18 +102,19 @@
                 {% include 'db_order/partial/partial_bill_summary.html' %}
             </div>
 
-            <div class="card-footer py-3 bg-transparent">
+            {% if not pad %}<div class="card-footer py-3 bg-transparent">
                 <p class="text-center d-flex align-items-center gap-3 justify-content-center mb-0">
                     <span class=""><i class="bi bi-globe"></i> {{ brand_website }}</span>
                     {% if brand_phone %}<span class=""><i class="bi bi-telephone-fill"></i> T:{{ brand_phone }}</span>{% endif %}
                     <span class=""><i class="bi bi-envelope-fill"></i> {{ brand_email }}</span>
                 </p>
-            </div>
+            </div>{% endif %}
 
         </div>
 
     </div>
     {% endfor %}
+    {% include 'db_pad/pad_close.html' %}
 
     <!--bottom content start here -->
     <section class="agency-bottom-content d-print-none" id="agency_bottom" style="background: #fec219;">

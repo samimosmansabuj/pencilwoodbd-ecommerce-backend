@@ -4,7 +4,7 @@ from authentication.models import Customer
 from django.utils.text import slugify
 from pencilwoodbd.extra_module import previous_image_delete_os, image_delete_os
 from pencilwoodbd.choices import CATEGORY_PRODUCT_STATUS, PRODUCT_TYPE, PRODUCT_MEDIA_TYPE, PRODUCT_MEDIA_ROLE, PRODUCT_GIFT_TYPE, ATTRIBUTE_TYPE, INVENTORY_TYPE, CUSTOMIZATION_FIELD_TYPES, CUSTOMIZATION_MODE
-import random, string
+import random, string, re
 
 UNLIMITED_STOCK = 999999
 
@@ -206,6 +206,37 @@ class Tag(models.Model):
         return self.name
 
 
+HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def clean_hex_color(value):
+    v = str(value or "").strip()
+    if v and not v.startswith("#"):
+        v = "#" + v
+    return v.upper() if HEX_COLOR_RE.match(v) else ""
+
+
+class ProductColorThemeSetting(models.Model):
+    enabled = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    @classmethod
+    def is_enabled(cls):
+        return cls.get_solo().enabled
+
+    def __str__(self):
+        return "Product color theme: " + ("ON" if self.enabled else "OFF")
+
+
 class Product(models.Model):
     name = models.CharField(max_length=512)
     slug = models.SlugField(max_length=512, unique=True, blank=True, null=True)
@@ -217,6 +248,11 @@ class Product(models.Model):
     short_description = models.TextField(blank=True, null=True)
     details = models.TextField(blank=True, null=True)
     description_json = models.JSONField(default=list, blank=True)
+
+    theme_primary = models.CharField(max_length=7, blank=True, default="")
+    theme_secondary = models.CharField(max_length=7, blank=True, default="")
+    theme_background = models.CharField(max_length=7, blank=True, default="")
+    theme_highlight = models.CharField(max_length=7, blank=True, default="")
 
     has_variants = models.BooleanField(default=False)
     cost_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
@@ -383,8 +419,14 @@ class ProductVariant(models.Model):  # New model
     cost_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)  
     customization_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     title = models.CharField(max_length=150, blank=True, default="")
+    short_description = models.TextField(blank=True, default="")
     description = models.TextField(blank=True, default="")
     customization_fields = models.JSONField(default=list, blank=True)
+    theme_mode = models.CharField(max_length=10, blank=True, default="inherit")
+    theme_primary = models.CharField(max_length=7, blank=True, default="")
+    theme_secondary = models.CharField(max_length=7, blank=True, default="")
+    theme_background = models.CharField(max_length=7, blank=True, default="")
+    theme_highlight = models.CharField(max_length=7, blank=True, default="")
     inventory_quantity = models.IntegerField(default=0)  
     inventory_type = models.CharField(max_length=20, default=INVENTORY_TYPE.IN_STOCK, choices=INVENTORY_TYPE.choices)
     weight = models.DecimalField(max_digits=8, decimal_places=3, null=True, blank=True)  

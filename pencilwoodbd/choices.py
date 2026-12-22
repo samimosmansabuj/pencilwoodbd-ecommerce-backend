@@ -374,3 +374,7 @@ class OTP_PURPOSE(models.TextChoices):
     BLOCKED = "blocked", "Blocked"
     RESET_PASSWORD = "reset_password", "Reset Password"
     OTHER = "other", "Other"    
+
+class DocType(models.TextChoices):
+        QUOTATION = 'quotation', 'Quotation'
+        INVOICE = 'invoice', 'Invoice / Bill'

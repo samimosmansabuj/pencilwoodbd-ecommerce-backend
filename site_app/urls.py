@@ -89,6 +89,7 @@ urlpatterns = [
     # ----------------- Invoice Color -----------------
     path('settings/order-otp/', OrderOTPSettingsView.as_view(), name='order_otp_settings'),
     path('settings/invoice-color/', InvoiceColorSettingsView.as_view(), name='invoice_color_settings'),
+    path('settings/business-pad/', BusinessPadSettingsView.as_view(), name='business_pad_settings'),
     path('settings/site-pages/', SitePagesView.as_view(), name='site_pages'),
 
     # ----------------- Delivery Charge (site-wide) -----------------

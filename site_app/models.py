@@ -1,7 +1,7 @@
 from typing import Iterable
 from django.db import models
 from django.conf import settings
-from pencilwoodbd.choices import HomeSectionTypeChoices, HomeSectionSizeChoices, HomeSectionContentTypeChoices, HomeSectionDesignChoices, HomeSectionFontChoices
+from pencilwoodbd.choices import HomeSectionTypeChoices, HomeSectionSizeChoices, HomeSectionContentTypeChoices, HomeSectionDesignChoices, HomeSectionFontChoices, DocType
 from pencilwoodbd.extra_module import image_delete_os, previous_image_delete_os
 from product.models import Product, ProductVariant, Category
 from django.core.validators import FileExtensionValidator
@@ -759,3 +759,58 @@ class SitePopup(models.Model):
         image_delete_os(self.image_desktop)
         image_delete_os(self.image_mobile)
         super().delete(*args, **kwargs)
+
+
+class BusinessPad(models.Model):
+    doc_type = models.CharField(max_length=20, choices=DocType.choices, unique=True)
+    image = models.ImageField(upload_to='business_pads/', blank=True, null=True)
+    is_enabled = models.BooleanField(default=True)
+    margin_top = models.DecimalField(max_digits=5, decimal_places=1, default=45)
+    margin_right = models.DecimalField(max_digits=5, decimal_places=1, default=15)
+    margin_bottom = models.DecimalField(max_digits=5, decimal_places=1, default=25)
+    margin_left = models.DecimalField(max_digits=5, decimal_places=1, default=15)
+    hide_default_header = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['doc_type']
+
+    def __str__(self):
+        return f"Business pad - {self.get_doc_type_display()}"
+
+    @classmethod
+    def get_for(cls, doc_type):
+        obj, _created = cls.objects.get_or_create(doc_type=doc_type)
+        return obj
+
+    @property
+    def active(self):
+        return bool(self.is_enabled and self.image)
+
+    @staticmethod
+    def _mm(value):
+        return f"{float(value):g}mm"
+
+    @property
+    def mt(self):
+        return self._mm(self.margin_top)
+
+    @property
+    def mr(self):
+        return self._mm(self.margin_right)
+
+    @property
+    def mb(self):
+        return self._mm(self.margin_bottom)
+
+    @property
+    def ml(self):
+        return self._mm(self.margin_left)
+
+    @property
+    def margin_css(self):
+        return f"{self.mt} {self.mr} {self.mb} {self.ml}"
+
+    @property
+    def usable_height_mm(self):
+        return max(297.0 - float(self.margin_top) - float(self.margin_bottom), 40.0)

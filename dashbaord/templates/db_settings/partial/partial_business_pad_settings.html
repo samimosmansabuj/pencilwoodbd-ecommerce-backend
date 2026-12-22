@@ -1,0 +1,106 @@
+<style>
+    .pad-preview { position: relative; width: 190px; height: 268.7px; background: #fff center / 100% 100% no-repeat; border: 1px solid #adb5bd; box-shadow: 0 2px 8px rgba(0,0,0,.15); flex: none; }
+    .pad-preview .pad-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: #6c757d; font-size: 12px; padding: 10px; }
+    .pad-preview .pad-area { position: absolute; border: 1.5px dashed #0d6efd; background: rgba(13,110,253,.08); }
+    .pad-preview .pad-area span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 11px; color: #0d6efd; font-weight: 600; white-space: nowrap; }
+  </style>
+  
+  <div class="main-content">
+    <h4 class="mb-1">Business Pad (Letterhead)</h4>
+  
+    {% for pad in pads %}
+    <div class="card mb-3 pad-card" data-doc="{{ pad.doc_type }}">
+      <div class="card-body">
+        <form method="post" enctype="multipart/form-data">
+          {% csrf_token %}
+          <input type="hidden" name="doc_type" value="{{ pad.doc_type }}">
+          <div class="d-flex flex-wrap gap-4">
+            <div class="text-center">
+              <div class="pad-preview" data-image="{% if pad.image %}{{ pad.image.url }}{% endif %}">
+                <div class="pad-empty">No pad uploaded</div>
+                <div class="pad-area"><span>Content area</span></div>
+              </div>
+              <small class="text-muted d-block mt-1">A4 preview</small>
+            </div>
+  
+            <div class="flex-grow-1" style="min-width: 280px;">
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <h5 class="mb-0">{{ pad.get_doc_type_display }}</h5>
+                <div class="form-check form-switch m-0">
+                  <input class="form-check-input" type="checkbox" name="is_enabled" id="en-{{ pad.doc_type }}" {% if pad.is_enabled %}checked{% endif %}>
+                  <label class="form-check-label" for="en-{{ pad.doc_type }}">Use pad when printing</label>
+                </div>
+              </div>
+  
+              <div class="mb-3">
+                <label class="form-label">Pad file (PDF, Word or image)</label>
+                <input type="file" class="form-control pad-file" name="image" accept="image/*,.pdf,.doc,.docx,.odt,.rtf,.ppt,.pptx,.xls,.xlsx">
+                <!-- <div class="form-check mt-2">
+                  <input class="form-check-input" type="checkbox" name="apply_all" id="all-{{ pad.doc_type }}">
+                  <label class="form-check-label" for="all-{{ pad.doc_type }}">Use this same pad image for Quotation and Invoice</label>
+                </div> -->
+              </div>
+  
+              <label class="form-label mb-1">Page margins (mm)</label>
+              <div class="row g-2 mb-3">
+                <div class="col-6 col-md-3"><div class="input-group"><span class="input-group-text">Top</span><input type="number" step="0.5" min="0" max="200" class="form-control pad-m" data-side="top" name="margin_top" value="{{ pad.margin_top|stringformat:'f' }}"></div></div>
+                <div class="col-6 col-md-3"><div class="input-group"><span class="input-group-text">Bottom</span><input type="number" step="0.5" min="0" max="200" class="form-control pad-m" data-side="bottom" name="margin_bottom" value="{{ pad.margin_bottom|stringformat:'f' }}"></div></div>
+                <div class="col-6 col-md-3"><div class="input-group"><span class="input-group-text">Left</span><input type="number" step="0.5" min="0" max="200" class="form-control pad-m" data-side="left" name="margin_left" value="{{ pad.margin_left|stringformat:'f' }}"></div></div>
+                <div class="col-6 col-md-3"><div class="input-group"><span class="input-group-text">Right</span><input type="number" step="0.5" min="0" max="200" class="form-control pad-m" data-side="right" name="margin_right" value="{{ pad.margin_right|stringformat:'f' }}"></div></div>
+              </div>
+  
+              <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" name="hide_default_header" id="hd-{{ pad.doc_type }}" {% if pad.hide_default_header %}checked{% endif %}>
+                <label class="form-check-label" for="hd-{{ pad.doc_type }}">Hide our own logo / name block at the top (the pad already has it)</label>
+              </div>
+  
+              <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary">Save</button>
+                {% if pad.image %}
+                <button type="submit" name="action" value="remove_image" class="btn btn-outline-danger" onclick="return confirm('Remove the {{ pad.get_doc_type_display }} pad image?');">Remove pad</button>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  
+  <script>
+  (function () {
+    var W = 210, H = 297;
+    document.querySelectorAll('.pad-card').forEach(function (card) {
+      var prev = card.querySelector('.pad-preview');
+      var area = card.querySelector('.pad-area');
+      var empty = card.querySelector('.pad-empty');
+      function setImage(url) {
+        prev.style.backgroundImage = url ? 'url("' + url + '")' : '';
+        empty.style.display = url ? 'none' : 'flex';
+      }
+      function val(side) { return Math.max(0, parseFloat(card.querySelector('[data-side="' + side + '"]').value) || 0); }
+      function draw() {
+        area.style.top = (val('top') / H * 100) + '%';
+        area.style.bottom = (val('bottom') / H * 100) + '%';
+        area.style.left = (val('left') / W * 100) + '%';
+        area.style.right = (val('right') / W * 100) + '%';
+      }
+      setImage(prev.dataset.image);
+      draw();
+      card.querySelectorAll('.pad-m').forEach(function (el) { el.addEventListener('input', draw); });
+      card.querySelector('.pad-file').addEventListener('change', function () {
+        var f = this.files && this.files[0];
+        if (!f) return;
+        if (/^image\/(jpeg|png|webp|gif|bmp)$/.test(f.type)) {
+          empty.textContent = 'No pad uploaded';
+          setImage(URL.createObjectURL(f));
+        } else {
+          setImage('');
+          empty.textContent = 'File selected - preview after saving';
+        }
+      });
+    });
+  })();
+  </script>
+  

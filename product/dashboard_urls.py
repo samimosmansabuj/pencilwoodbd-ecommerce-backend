@@ -6,7 +6,7 @@ from .views import (
     ProductFeatureView, delete_product_feature,
     FAQManagementView, delete_faq,
     ReviewManagementView, delete_review, ReviewSettingsView,
-    SoldCountSettingsView, get_product_sold_count,
+    SoldCountSettingsView, get_product_sold_count, ProductColorThemeSettingView, ProductThemeSuggestView,
     AttributeView, delete_attribute, AttributeValueView, delete_attribute_value,
     StockAlertListView,
 )
@@ -42,6 +42,8 @@ urlpatterns = [
 
     # ----------------- SoldCount ---------------------
     path('settings/sold-count/', SoldCountSettingsView.as_view(), name='sold_count_settings'),
+    path('settings/color-theme/', ProductColorThemeSettingView.as_view(), name='product_color_theme_setting'),
+    path('settings/color-theme/suggest/', ProductThemeSuggestView.as_view(), name='product_theme_suggest'),
     path('get-product-sold-count/<int:id>/', get_product_sold_count, name='get_product_sold_count'),
 
     # ----------------- Attribute & Attribute Value ------------------

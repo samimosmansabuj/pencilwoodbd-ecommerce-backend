@@ -19,6 +19,7 @@ from product.models import Product
 from . import services
 from pencilwoodbd.choices import QUOTATION_ASSET_KIND, QUOTATION_DISPLAY_STATUS, QUOTATION_FONT_FAMILY, QUOTATION_STATUS
 
+from site_app.models import BusinessPad
 from .models import BankAccount, FollowUpNote, Quotation, QuotationAsset, QuotationRevision, QuotationSettings, QuotationTerm, SampleRecord
 
 LOGIN_URL = "admin_login"
@@ -278,6 +279,10 @@ def font_sources(pdf):
 def render_document(request, quotation, revision, pdf=False, preview=False, settings_obj=None, auto_print=False, spacer_px=0):
     settings_obj = settings_obj or QuotationSettings.get()
     calc = services.revision_calc(revision)
+    pad = BusinessPad.get_for("quotation")
+    pad_uri = services.image_data_uri(pad.image) if pad.active else ""
+    if not pad_uri:
+        pad = None
     name = quotation.customer_name
     terms = [{"label": t["label"], "text": services.resolve_text(t["text"], name, revision)} for t in revision.terms]
     created_date = timezone.localtime(quotation.created_at).date() if quotation.created_at else timezone.localdate()
@@ -289,6 +294,9 @@ def render_document(request, quotation, revision, pdf=False, preview=False, sett
         "calc": calc,
         "rows": calc["rows"],
         "settings_obj": settings_obj,
+        "pad": pad,
+        "pad_uri": pad_uri,
+        "pad_hide_brand": bool(pad and pad.hide_default_header),
         "logo_uri": services.image_data_uri(settings_obj.display_logo),
         "signature_uri": services.image_data_uri(revision.signature.image) if revision.signature else "",
         "seal_uri": services.image_data_uri(revision.seal.image) if revision.seal else "",

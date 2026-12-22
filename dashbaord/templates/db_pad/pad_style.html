@@ -1,0 +1,23 @@
+{% if pad %}<style>
+  .pad-bg, .pad-sheet.padded { background-image: url("{{ pad.image.url }}"); background-size: 210mm 297mm; background-repeat: no-repeat; background-position: 0 0; }
+  .pad-bg { display: none; }
+  .pad-table { width: 100%; border-collapse: collapse; border: 0; }
+  .pad-table > thead > tr > td, .pad-table > tbody > tr > td, .pad-table > tfoot > tr > td { padding: 0; border: 0; background: transparent; }
+  .pad-top { height: {{ pad.mt }}; }
+  .pad-bottom { height: {{ pad.mb }}; }
+  .pad-on .card, .pad-on .card-header, .pad-on .card-body, .pad-on .card-footer { background: transparent !important; }
+  .pad-on .bill-watermark { display: none !important; }
+  .pad-on .invoice-page + .invoice-page { break-before: page; page-break-before: always; }
+  @media screen {
+    .pad-sheet.padded { width: 210mm; min-height: 297mm; margin: 12px auto; padding: 0 {{ pad.mr }} {{ pad.mb }} {{ pad.ml }}; box-sizing: border-box; background-color: #fff; background-repeat: repeat-y; box-shadow: 0 2px 12px rgba(0,0,0,.25); }
+    .pad-bottom { display: none; }
+  }
+  @media print {
+    @page { size: A4; margin: 0; }
+    html, body { background: transparent !important; margin: 0 !important; }
+    .pad-sheet.padded { background: none; width: auto; margin: 0; padding: 0 {{ pad.mr }} 0 {{ pad.ml }}; box-shadow: none; }
+    .pad-table > thead { display: table-header-group; }
+    .pad-table > tfoot { display: table-footer-group; }
+    .pad-bg { display: block; position: fixed; top: 0; left: 0; width: 210mm; height: 297mm; z-index: -1; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>{% endif %}

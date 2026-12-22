@@ -531,15 +531,29 @@
                         <div class="mb-3">
                             <div class="border rounded p-3">
                                 <small style="color:#adb5bd;">Assigned To</small>
-                                <div class="fw-bold mt-1">
-                                    {% if order_request.work_assign %}
-                                        {{ order_request.work_assign.get_full_name|default:order_request.work_assign.username }}
-                                    {% else %}
-                                        Not Assigned Yet
-                                    {% endif %}
-                                </div>
+                                <form method="post" action="{% url 'update_order_request_assign' order_request.pk %}" class="mt-1">
+                                    {% csrf_token %}
+                                    <select name="work_assign" class="form-select" onchange="this.form.submit()">
+                                        <option value="">Not Assigned</option>
+                                        {% for staff in staff_list %}
+                                        <option value="{{ staff.id }}" {% if order_request.work_assign_id == staff.id %}selected{% endif %}>{{ staff.get_full_name|default:staff.username }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </form>
                             </div>
                         </div>
+
+                        <hr>
+
+                        <h5 class="fw-bold mb-3">Source</h5>
+                        <form method="post" action="{% url 'update_order_request_source' order_request.pk %}" class="mb-3">
+                            {% csrf_token %}
+                            <select name="source" class="form-select" onchange="this.form.submit()">
+                                {% for value, label in source_choices %}
+                                <option value="{{ value }}" {% if order_request.source == value %}selected{% endif %}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </form>
 
                         <hr>
 
