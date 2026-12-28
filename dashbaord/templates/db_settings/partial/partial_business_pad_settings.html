@@ -11,9 +11,10 @@
     {% for pad in pads %}
     <div class="card mb-3 pad-card" data-doc="{{ pad.doc_type }}">
       <div class="card-body">
-        <form method="post" enctype="multipart/form-data">
+        <form method="post" action="{% url 'business_pad_settings' %}" enctype="multipart/form-data">
           {% csrf_token %}
           <input type="hidden" name="doc_type" value="{{ pad.doc_type }}">
+          <input type="hidden" name="form_token" value="{% now 'U.u' %}">
           <div class="d-flex flex-wrap gap-4">
             <div class="text-center">
               <div class="pad-preview" data-image="{% if pad.image %}{{ pad.image.url }}{% endif %}">
@@ -27,7 +28,7 @@
               <div class="d-flex align-items-center justify-content-between mb-2">
                 <h5 class="mb-0">{{ pad.get_doc_type_display }}</h5>
                 <div class="form-check form-switch m-0">
-                  <input class="form-check-input" type="checkbox" name="is_enabled" id="en-{{ pad.doc_type }}" {% if pad.is_enabled %}checked{% endif %}>
+                  <input class="form-check-input pad-enabled" type="checkbox" name="is_enabled" id="en-{{ pad.doc_type }}" {% if pad.is_enabled %}checked{% endif %}>
                   <label class="form-check-label" for="en-{{ pad.doc_type }}">Use pad when printing</label>
                 </div>
               </div>
@@ -35,10 +36,10 @@
               <div class="mb-3">
                 <label class="form-label">Pad file (PDF, Word or image)</label>
                 <input type="file" class="form-control pad-file" name="image" accept="image/*,.pdf,.doc,.docx,.odt,.rtf,.ppt,.pptx,.xls,.xlsx">
-                <!-- <div class="form-check mt-2">
+                <div class="form-check mt-2">
                   <input class="form-check-input" type="checkbox" name="apply_all" id="all-{{ pad.doc_type }}">
                   <label class="form-check-label" for="all-{{ pad.doc_type }}">Use this same pad image for Quotation and Invoice</label>
-                </div> -->
+                </div>
               </div>
   
               <label class="form-label mb-1">Page margins (mm)</label>
@@ -86,6 +87,7 @@
         area.style.left = (val('left') / W * 100) + '%';
         area.style.right = (val('right') / W * 100) + '%';
       }
+      card.querySelector('.pad-enabled').addEventListener('change', function () { this.form.requestSubmit(); });
       setImage(prev.dataset.image);
       draw();
       card.querySelectorAll('.pad-m').forEach(function (el) { el.addEventListener('input', draw); });
