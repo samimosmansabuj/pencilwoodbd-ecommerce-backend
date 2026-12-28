@@ -94,7 +94,7 @@ class ShipmentSerializerAPIView(views.APIView):
                 }, status=status.HTTP_400_BAD_REQUEST
             )
 
-class ParcelDeleteView(views.APIView):
+class ParcelView(views.APIView):
     permission_classes = [permissions.AllowAny]
     
     def get(self, request, *args, **kwargs):
@@ -105,6 +105,65 @@ class ParcelDeleteView(views.APIView):
             }, status=status.HTTP_405_METHOD_NOT_ALLOWED
         )
 
+    def add_parcel(self, order, tracking_number):
+        if Shipment.objects.filter(order=order, tracking_number=tracking_number).exists():
+            return Response(
+                {
+                    "success": False,
+                    "message": "Shipment with this tracking number already exists for this order."
+                }, status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        shipment = Shipment.objects.create(order=order, tracking_number=tracking_number)
+        serializer = ShipmentSerializer(shipment)
+        return Response(
+            {
+                "success": True,
+                "message": "Shipment added successfully.",
+                "data": serializer.data
+            }, status=status.HTTP_201_CREATED
+        )
+    
+    def post(self, request, *args, **kwargs):
+        try:
+            order_id = kwargs.get("order_id")
+            tracking_number = request.data.get("tracking_number")
+            order = Order.objects.filter(id=order_id).first()
+            
+            if not tracking_number:
+                return Response(
+                    {
+                        "success": False,
+                        "message": "Tracking number is required."
+                    }, status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            if not order:
+                return Response(
+                    {
+                        "success": False,
+                        "message": "Order not found."
+                    }, status=status.HTTP_404_NOT_FOUND
+                )
+            
+            method_purpose = request.data.get("method_purpose", "add")  # Default to "add" if not provided
+            if method_purpose == "add":
+                return self.add_parcel(order, tracking_number)
+            else:
+                return Response(
+                    {
+                        "success": False,
+                        "message": "Invalid method purpose."
+                    }, status=status.HTTP_400_BAD_REQUEST
+                )
+        except Exception as e:
+            return Response(
+                {
+                    "success": False,
+                    "message": safe_error_message(e)
+                }, status=status.HTTP_400_BAD_REQUEST
+            )
+    
     def delete(self, request, *args, **kwargs):
         try:
             tracking_number = kwargs.get("tracking_number")
@@ -196,7 +255,6 @@ class CustomerAddressListAPIView(APIView):
                 "upazila": addr.upazila,
             }
         }, status=201)
-
 
 class CustomerAddressDetailAPIView(APIView):
     permission_classes = [IsAuthenticated]
