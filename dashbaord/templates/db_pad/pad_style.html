@@ -1,7 +1,7 @@
 {% if pad %}<style>
   .pad-bg, .pad-sheet.padded { background-image: url("{{ pad.image.url }}"); background-size: 210mm 297mm; background-repeat: no-repeat; background-position: 0 0; }
   .pad-bg { display: none; }
-  .pad-table { width: 100%; border-collapse: collapse; border: 0; }
+  .pad-table { width: 100%; table-layout: fixed; border-collapse: collapse; border: 0; }
   .pad-table > thead > tr > td, .pad-table > tbody > tr > td, .pad-table > tfoot > tr > td { padding: 0; border: 0; background: transparent; }
   .pad-top { height: {{ pad.mt }}; }
   .pad-bottom { height: {{ pad.mb }}; }

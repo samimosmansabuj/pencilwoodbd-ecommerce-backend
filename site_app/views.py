@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -1544,9 +1545,9 @@ class BusinessPadSettingsView(LoginRequiredMixin, View):
         buffer = io.BytesIO()
         if as_jpeg:
             image.save(buffer, "JPEG", quality=92)
-            return ContentFile(buffer.getvalue(), name="pad.jpg")
+            return ContentFile(buffer.getvalue(), name=f"pad-{uuid.uuid4().hex[:12]}.jpg")
         image.save(buffer, "PNG", optimize=True)
-        return ContentFile(buffer.getvalue(), name="pad.png")
+        return ContentFile(buffer.getvalue(), name=f"pad-{uuid.uuid4().hex[:12]}.png")
 
     def post(self, request):
         pad = get_object_or_404(BusinessPad, doc_type=request.POST.get("doc_type"))
@@ -1582,14 +1583,23 @@ class BusinessPadSettingsView(LoginRequiredMixin, View):
             pad.image = upload
         pad.save()
 
-        if upload and request.POST.get("apply_all") == "on":
+        if request.POST.get("apply_all") == "on":
+            if not pad.image or not pad.image.storage.exists(pad.image.name):
+                messages.error(request, f"Upload a {label} pad file first.")
+                return redirect("business_pad_settings")
             data = pad.image.read()
             pad.image.close()
             ext = pad.image.name.rsplit(".", 1)[-1].lower()
             for other in BusinessPad.objects.exclude(pk=pad.pk):
                 if other.image:
                     other.image.delete(save=False)
-                other.image.save(f"{other.doc_type}-pad.{ext}", ContentFile(data), save=False)
+                other.image.save(f"{other.doc_type}-pad-{uuid.uuid4().hex[:12]}.{ext}", ContentFile(data), save=False)
+                other.is_enabled = pad.is_enabled
+                other.hide_default_header = pad.hide_default_header
+                other.margin_top = pad.margin_top
+                other.margin_right = pad.margin_right
+                other.margin_bottom = pad.margin_bottom
+                other.margin_left = pad.margin_left
                 other.save()
             messages.success(request, f"{label} pad saved and the same pad image is now used for Quotation and Invoice.")
         else:
