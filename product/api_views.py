@@ -1330,3 +1330,659 @@ def site_pages_api(request):
         },
     })
 
+
+
+
+
+
+# Third Party Product Add by Sync View------------
+from django.utils.html import strip_tags
+from django.utils import timezone
+from rest_framework.authentication import SessionAuthentication
+from rest_framework_simplejwt.authentication import JWTAuthentication
+import json as _sync_json
+
+
+def _get_sync_setting(env_key, default=""):
+    return str(getattr(settings, env_key, None) or os.getenv(env_key, default) or "").strip()
+
+def _absolute_media_url(request, url):
+    if not url:
+        return ""
+    if str(url).startswith(("http://", "https://")):
+        return str(url)
+    return request.build_absolute_uri(url)
+
+def _product_public_url(request, product):
+    site = SiteContent.objects.first()
+    base = (site.brand_website if site and site.brand_website else "").strip().rstrip("/")
+    slug = product.slug or str(product.id)
+    if base:
+        return f"{base}/product-details.html?slug={slug}"
+    return request.build_absolute_uri(f"/product-details.html?slug={slug}")
+
+def _product_sync_snapshot(request, product):
+    site = SiteContent.objects.first()
+    brand_name = (site.brand_name if site and site.brand_name else "") or (site.title if site and site.title else "Store")
+    regular_price = Decimal(str(product.price or 0))
+    discount_price = Decimal(str(product.discount_price or 0))
+    has_sale = discount_price > 0 and discount_price < regular_price
+    effective_price = discount_price if has_sale else regular_price
+
+    raw_desc = product.short_description or product.details or product.name
+    clean_desc = re.sub(r"\s+", " ", strip_tags(raw_desc)).strip()[:500]
+
+    stock_qty = (
+        sum(v.inventory_quantity for v in product.variants.all() if v.is_active)
+        if product.has_variants
+        else (product.inventory_quantity or 0)
+    )
+    in_stock = bool(product.is_in_stock)
+
+    return {
+        "id": product.id,
+        "retailer_id": (product.sku or "").strip() or f"PW-{product.id}",
+        "name": product.name,
+        "description": clean_desc,
+        "price": effective_price,
+        "regular_price": regular_price,
+        "discount_price": discount_price if has_sale else None,
+        "currency": "BDT",
+        "in_stock": in_stock,
+        "availability": "in stock" if in_stock else "out of stock",
+        "stock_quantity": stock_qty,
+        "category": product.category.name if product.category else "",
+        "category_path": product.category.get_category_path if product.category else "",
+        "image_url": _absolute_media_url(request, product.primary_image),
+        "url": _product_public_url(request, product),
+        "brand": brand_name,
+    }
+
+
+class _BaseCommerceSyncAdapter:
+    key = ""
+    label = ""
+    required_env = ()
+
+    def get_credentials(self):
+        return {}
+
+    def missing_env(self):
+        creds = self.get_credentials()
+        return [env for env in self.required_env if not creds.get(env)]
+
+    def build_payload(self, snapshot):
+        raise NotImplementedError
+
+    def execute(self, action, snapshot, request):
+        missing = self.missing_env()
+        if missing:
+            return (
+                {
+                    "status": False,
+                    "code": "not_configured",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": action,
+                    "message": (
+                        f"{self.label} is not configured yet. "
+                        f"Missing setting/env: {', '.join(missing)}."
+                    ),
+                    "data": {
+                        "configured": False,
+                        "required_env": missing,
+                        "payload_preview": self.build_payload(snapshot),
+                    },
+                },
+                status.HTTP_400_BAD_REQUEST,
+            )
+
+        handler = getattr(self, f"action_{action}", None)
+        if not handler:
+            return (
+                {
+                    "status": False,
+                    "code": "invalid_action",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": action,
+                    "message": f"Unsupported action '{action}' for {self.label}.",
+                    "data": {},
+                },
+                status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            return handler(snapshot, self.get_credentials())
+        except requests.Timeout:
+            return (
+                {
+                    "status": False,
+                    "code": "network_error",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": action,
+                    "message": f"{self.label} API request timed out. Please try again.",
+                    "data": {},
+                },
+                status.HTTP_504_GATEWAY_TIMEOUT,
+            )
+        except requests.RequestException as exc:
+            return (
+                {
+                    "status": False,
+                    "code": "network_error",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": action,
+                    "message": f"Could not reach {self.label} API: {safe_error_message(exc)}",
+                    "data": {},
+                },
+                status.HTTP_502_BAD_GATEWAY,
+            )
+
+class _FacebookCommerceSyncAdapter(_BaseCommerceSyncAdapter):
+    key = "facebook"
+    label = "Facebook Shop (Catalog)"
+    required_env = ("FACEBOOK_CATALOG_ID", "FACEBOOK_ACCESS_TOKEN")
+
+    def get_credentials(self):
+        return {
+            "FACEBOOK_CATALOG_ID": _get_sync_setting("FACEBOOK_CATALOG_ID"),
+            "FACEBOOK_ACCESS_TOKEN": _get_sync_setting("FACEBOOK_ACCESS_TOKEN"),
+            "FACEBOOK_GRAPH_VERSION": _get_sync_setting("FACEBOOK_GRAPH_VERSION", "v19.0"),
+        }
+
+    def _base_url(self, creds):
+        return f"https://graph.facebook.com/{creds['FACEBOOK_GRAPH_VERSION']}/{creds['FACEBOOK_CATALOG_ID']}"
+
+    def build_payload(self, snapshot):
+        price_minor = int((snapshot["regular_price"] * 100).quantize(Decimal("1")))
+        payload = {
+            "retailer_id": snapshot["retailer_id"],
+            "name": snapshot["name"],
+            "description": snapshot["description"],
+            "availability": snapshot["availability"],
+            "condition": "new",
+            "price": price_minor,
+            "currency": snapshot["currency"],
+            "url": snapshot["url"],
+            "image_url": snapshot["image_url"],
+            "brand": snapshot["brand"],
+        }
+        if snapshot["discount_price"] is not None:
+            sale_minor = int((snapshot["discount_price"] * 100).quantize(Decimal("1")))
+            payload["sale_price"] = sale_minor
+        if snapshot["category"]:
+            payload["category"] = snapshot["category"]
+        return payload
+
+    def _extract_error(self, resp_data, fallback):
+        if isinstance(resp_data, dict):
+            err = resp_data.get("error")
+            if isinstance(err, dict) and err.get("message"):
+                return err["message"]
+            if resp_data.get("message"):
+                return str(resp_data["message"])
+        return fallback
+
+    def _items_batch(self, creds, method, retailer_id, data=None):
+        req_entry = {"method": method, "retailer_id": retailer_id}
+        if data is not None:
+            req_entry["data"] = data
+        resp = requests.post(
+            f"{self._base_url(creds)}/items_batch",
+            data={
+                "access_token": creds["FACEBOOK_ACCESS_TOKEN"],
+                "item_type": "PRODUCT_ITEM",
+                "requests": _sync_json.dumps([req_entry]),
+            },
+            timeout=20,
+        )
+        try:
+            body = resp.json()
+        except ValueError:
+            body = {"raw": resp.text}
+        return resp, body
+
+    def _find_item(self, creds, retailer_id):
+        resp = requests.get(
+            f"{self._base_url(creds)}/products",
+            params={
+                "access_token": creds["FACEBOOK_ACCESS_TOKEN"],
+                "fields": "id,retailer_id,name,price,sale_price,currency,availability,category,image_url,url",
+                "filter": _sync_json.dumps({"retailer_id": {"eq": retailer_id}}),
+            },
+            timeout=20,
+        )
+        try:
+            body = resp.json()
+        except ValueError:
+            body = {"raw": resp.text}
+        return resp, body
+
+    def action_add(self, snapshot, creds):
+        payload = self.build_payload(snapshot)
+        resp, body = self._items_batch(creds, "CREATE", snapshot["retailer_id"], payload)
+        validation = body.get("validation_status", []) if isinstance(body, dict) else []
+        errors = [e for item in validation for e in (item.get("errors") or [])]
+
+        if not resp.ok or (isinstance(body, dict) and body.get("error")) or errors:
+            msg = errors[0].get("message") if errors else self._extract_error(body, "Failed to sync product to Facebook Catalog.")
+            return (
+                {
+                    "status": False,
+                    "code": "upstream_error",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": "add",
+                    "message": msg,
+                    "data": {"provider_response": body},
+                },
+                status.HTTP_502_BAD_GATEWAY,
+            )
+
+        return (
+            {
+                "status": True,
+                "platform": self.key,
+                "platform_label": self.label,
+                "action": "add",
+                "message": f"Product #{snapshot['id']} ({snapshot['retailer_id']}) synced to {self.label}.",
+                "data": {
+                    "external_id": snapshot["retailer_id"],
+                    "provider_response": body,
+                },
+            },
+            status.HTTP_200_OK,
+        )
+
+    def action_search(self, snapshot, creds):
+        resp, body = self._find_item(creds, snapshot["retailer_id"])
+        if not resp.ok or (isinstance(body, dict) and body.get("error")):
+            return (
+                {
+                    "status": False,
+                    "code": "upstream_error",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": "search",
+                    "message": self._extract_error(body, "Failed to search product on Facebook Catalog."),
+                    "data": {"provider_response": body},
+                },
+                status.HTTP_502_BAD_GATEWAY,
+            )
+
+        items = body.get("data", []) if isinstance(body, dict) else []
+        if not items:
+            return (
+                {
+                    "status": False,
+                    "code": "not_found",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": "search",
+                    "message": f"Product ({snapshot['retailer_id']}) was not found on {self.label}.",
+                    "data": {},
+                },
+                status.HTTP_404_NOT_FOUND,
+            )
+
+        item = items[0]
+        return (
+            {
+                "status": True,
+                "platform": self.key,
+                "platform_label": self.label,
+                "action": "search",
+                "message": f"Product found on {self.label}.",
+                "data": {
+                    "overview": {
+                        "external_id": item.get("id") or item.get("retailer_id") or snapshot["retailer_id"],
+                        "retailer_id": item.get("retailer_id") or snapshot["retailer_id"],
+                        "status": item.get("availability") or "Synced",
+                        "name": item.get("name") or snapshot["name"],
+                        "price": item.get("sale_price") or item.get("price") or f"{snapshot['price']} {snapshot['currency']}",
+                        "category": item.get("category") or snapshot["category"] or "—",
+                        "image": item.get("image_url") or snapshot["image_url"],
+                        "url": item.get("url") or snapshot["url"],
+                        "updated_at": timezone.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    },
+                    "provider_response": item,
+                },
+            },
+            status.HTTP_200_OK,
+        )
+
+    def action_delete(self, snapshot, creds):
+        resp, body = self._items_batch(creds, "DELETE", snapshot["retailer_id"])
+        validation = body.get("validation_status", []) if isinstance(body, dict) else []
+        errors = [e for item in validation for e in (item.get("errors") or [])]
+
+        if not resp.ok or (isinstance(body, dict) and body.get("error")) or errors:
+            msg = errors[0].get("message") if errors else self._extract_error(body, "Failed to delete product from Facebook Catalog.")
+            return (
+                {
+                    "status": False,
+                    "code": "upstream_error",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": "delete",
+                    "message": msg,
+                    "data": {"provider_response": body},
+                },
+                status.HTTP_502_BAD_GATEWAY,
+            )
+
+        return (
+            {
+                "status": True,
+                "platform": self.key,
+                "platform_label": self.label,
+                "action": "delete",
+                "message": f"Product #{snapshot['id']} ({snapshot['retailer_id']}) deleted from {self.label}.",
+                "data": {"provider_response": body},
+            },
+            status.HTTP_200_OK,
+        )
+
+class _PathaoCommerceSyncAdapter(_BaseCommerceSyncAdapter):
+    key = "pathao"
+    label = "Pathao Merchant Shop"
+    required_env = ("PATHAO_COMMERCE_BASE_URL", "PATHAO_COMMERCE_API_TOKEN")
+
+    def get_credentials(self):
+        return {
+            "PATHAO_COMMERCE_BASE_URL": _get_sync_setting("PATHAO_COMMERCE_BASE_URL").rstrip("/"),
+            "PATHAO_COMMERCE_API_TOKEN": _get_sync_setting("PATHAO_COMMERCE_API_TOKEN"),
+            "PATHAO_COMMERCE_STORE_ID": _get_sync_setting("PATHAO_COMMERCE_STORE_ID"),
+        }
+
+    def _headers(self, creds):
+        return {
+            "Authorization": f"Bearer {creds['PATHAO_COMMERCE_API_TOKEN']}",
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+        }
+
+    def build_payload(self, snapshot):
+        store_id = _get_sync_setting("PATHAO_COMMERCE_STORE_ID")
+        payload = {
+            "external_id": snapshot["retailer_id"],
+            "name": snapshot["name"],
+            "description": snapshot["description"],
+            "price": float(snapshot["regular_price"]),
+            "discount_price": float(snapshot["discount_price"]) if snapshot["discount_price"] is not None else None,
+            "currency": snapshot["currency"],
+            "stock_quantity": snapshot["stock_quantity"],
+            "in_stock": snapshot["in_stock"],
+            "category": snapshot["category"],
+            "image_url": snapshot["image_url"],
+            "url": snapshot["url"],
+        }
+        if store_id:
+            payload["store_id"] = store_id
+        return payload
+
+    def _parse_json(self, resp):
+        try:
+            return resp.json()
+        except ValueError:
+            return {"raw": resp.text}
+
+    def _extract_error(self, body, fallback):
+        if isinstance(body, dict):
+            return str(body.get("message") or body.get("error") or fallback)
+        return fallback
+
+    def action_add(self, snapshot, creds):
+        resp = requests.post(
+            f"{creds['PATHAO_COMMERCE_BASE_URL']}/products",
+            headers=self._headers(creds),
+            json=self.build_payload(snapshot),
+            timeout=20,
+        )
+        body = self._parse_json(resp)
+        if not resp.ok:
+            return (
+                {
+                    "status": False,
+                    "code": "upstream_error",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": "add",
+                    "message": self._extract_error(body, "Failed to sync product to Pathao Merchant Shop."),
+                    "data": {"provider_response": body},
+                },
+                status.HTTP_502_BAD_GATEWAY,
+            )
+
+        data_obj = body.get("data", body) if isinstance(body, dict) else {}
+        return (
+            {
+                "status": True,
+                "platform": self.key,
+                "platform_label": self.label,
+                "action": "add",
+                "message": f"Product #{snapshot['id']} ({snapshot['retailer_id']}) synced to {self.label}.",
+                "data": {
+                    "external_id": data_obj.get("id") if isinstance(data_obj, dict) else snapshot["retailer_id"],
+                    "provider_response": body,
+                },
+            },
+            status.HTTP_200_OK,
+        )
+
+    def action_search(self, snapshot, creds):
+        resp = requests.get(
+            f"{creds['PATHAO_COMMERCE_BASE_URL']}/products",
+            headers=self._headers(creds),
+            params={"external_id": snapshot["retailer_id"]},
+            timeout=20,
+        )
+        body = self._parse_json(resp)
+        if resp.status_code == 404:
+            return (
+                {
+                    "status": False,
+                    "code": "not_found",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": "search",
+                    "message": f"Product ({snapshot['retailer_id']}) was not found on {self.label}.",
+                    "data": {},
+                },
+                status.HTTP_404_NOT_FOUND,
+            )
+        if not resp.ok:
+            return (
+                {
+                    "status": False,
+                    "code": "upstream_error",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": "search",
+                    "message": self._extract_error(body, "Failed to search product on Pathao Merchant Shop."),
+                    "data": {"provider_response": body},
+                },
+                status.HTTP_502_BAD_GATEWAY,
+            )
+
+        raw_data = body.get("data", body) if isinstance(body, dict) else body
+        item = raw_data[0] if isinstance(raw_data, list) and raw_data else (raw_data if isinstance(raw_data, dict) else None)
+        if not item:
+            return (
+                {
+                    "status": False,
+                    "code": "not_found",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": "search",
+                    "message": f"Product ({snapshot['retailer_id']}) was not found on {self.label}.",
+                    "data": {},
+                },
+                status.HTTP_404_NOT_FOUND,
+            )
+
+        price_val = item.get("discount_price") or item.get("price") or snapshot["price"]
+        return (
+            {
+                "status": True,
+                "platform": self.key,
+                "platform_label": self.label,
+                "action": "search",
+                "message": f"Product found on {self.label}.",
+                "data": {
+                    "overview": {
+                        "external_id": item.get("id") or item.get("external_id") or snapshot["retailer_id"],
+                        "retailer_id": item.get("external_id") or snapshot["retailer_id"],
+                        "status": item.get("status") or ("in stock" if item.get("in_stock", True) else "out of stock"),
+                        "name": item.get("name") or snapshot["name"],
+                        "price": f"৳{price_val}",
+                        "category": item.get("category") or snapshot["category"] or "—",
+                        "image": item.get("image_url") or item.get("image") or snapshot["image_url"],
+                        "url": item.get("url") or snapshot["url"],
+                        "updated_at": item.get("updated_at") or timezone.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    },
+                    "provider_response": item,
+                },
+            },
+            status.HTTP_200_OK,
+        )
+
+    def action_delete(self, snapshot, creds):
+        resp = requests.delete(
+            f"{creds['PATHAO_COMMERCE_BASE_URL']}/products/{snapshot['retailer_id']}",
+            headers=self._headers(creds),
+            timeout=20,
+        )
+        body = self._parse_json(resp)
+        if not resp.ok:
+            return (
+                {
+                    "status": False,
+                    "code": "upstream_error",
+                    "platform": self.key,
+                    "platform_label": self.label,
+                    "action": "delete",
+                    "message": self._extract_error(body, "Failed to delete product from Pathao Merchant Shop."),
+                    "data": {"provider_response": body},
+                },
+                status.HTTP_502_BAD_GATEWAY,
+            )
+
+        return (
+            {
+                "status": True,
+                "platform": self.key,
+                "platform_label": self.label,
+                "action": "delete",
+                "message": f"Product #{snapshot['id']} ({snapshot['retailer_id']}) deleted from {self.label}.",
+                "data": {"provider_response": body},
+            },
+            status.HTTP_200_OK,
+        )
+
+
+THIRD_PARTY_SYNC_ADAPTERS = {
+    "facebook": _FacebookCommerceSyncAdapter(),
+    "pathao": _PathaoCommerceSyncAdapter(),
+}
+
+
+class ProductSyncForThirdParty(views.APIView):
+    authentication_classes = [SessionAuthentication, JWTAuthentication]
+    permission_classes = [permissions.IsAuthenticated]
+    ALLOWED_ACTIONS = ("add", "search", "delete")
+
+    def get(self, request, *args, **kwargs):
+        return Response(
+            {"status": False, "message": "Wrong Method", "data": {}},
+            status=status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+    
+
+    def post(self, request, *args, **kwargs):
+        data = request.data
+        platform = str(data.get("platform") or "").strip().lower()
+        action = str(data.get("action") or "add").strip().lower()
+        product_id = data.get("product_id")
+
+        adapter = THIRD_PARTY_SYNC_ADAPTERS.get(platform)
+        if not adapter:
+            supported = ", ".join(a.label for a in THIRD_PARTY_SYNC_ADAPTERS.values())
+            return Response(
+                {
+                    "status": False,
+                    "code": "validation_error",
+                    "message": f"Unsupported platform '{platform or 'empty'}'. Supported: {supported}.",
+                    "data": {"supported_platforms": list(THIRD_PARTY_SYNC_ADAPTERS.keys())},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if action not in self.ALLOWED_ACTIONS:
+            return Response(
+                {
+                    "status": False,
+                    "code": "validation_error",
+                    "platform": adapter.key,
+                    "platform_label": adapter.label,
+                    "action": action,
+                    "message": f"Invalid action '{action}'. Allowed actions: {', '.join(self.ALLOWED_ACTIONS)}.",
+                    "data": {},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not str(product_id or "").isdigit():
+            return Response(
+                {
+                    "status": False,
+                    "code": "validation_error",
+                    "platform": adapter.key,
+                    "platform_label": adapter.label,
+                    "action": action,
+                    "message": "A valid product_id is required.",
+                    "data": {},
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        product = (
+            Product.objects.select_related("category")
+            .prefetch_related("images", "variants")
+            .filter(id=int(product_id))
+            .first()
+        )
+        if not product:
+            return Response(
+                {
+                    "status": False,
+                    "code": "not_found",
+                    "platform": adapter.key,
+                    "platform_label": adapter.label,
+                    "action": action,
+                    "message": f"Product #{product_id} not found.",
+                    "data": {},
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
+            snapshot = _product_sync_snapshot(request, product)
+            payload, http_status = adapter.execute(action, snapshot, request)
+            return Response(payload, status=http_status)
+        except Exception as exc:
+            return Response(
+                {
+                    "status": False,
+                    "code": "server_error",
+                    "platform": adapter.key,
+                    "platform_label": adapter.label,
+                    "action": action,
+                    "message": safe_error_message(exc),
+                    "data": {},
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
