@@ -185,6 +185,13 @@
                             <td>{{ product.created_at|date:"M d, Y" }}</td>
                             <td>
                                 <div class="btn-group">
+                                    <button type="button" class="btn btn-sm btn-filter js-platform-sync-btn" title="Sync Product to Platforms"
+                                        data-bs-toggle="modal" data-bs-target="#ProductPlatformSyncModal" data-product-id="{{ product.id }}"
+                                        data-product-name="{{ product.name }}" data-product-price="{{ product.price }}"
+                                        data-product-discount="{{ product.discount_price|default:'' }}"
+                                        data-product-category="{{ product.category_path|default:'—' }}" data-product-image="{{ product.primary_image }}">
+                                        <i class="bi bi-arrow-clockwise"></i>
+                                    </button>
                                     <a href="{% url 'product_update' product.id %}" class="btn btn-sm btn-filter" title="Edit Product">
                                         <i class="bi bi-pencil"></i>
                                     </a>
@@ -276,3 +283,408 @@ style="z-index: 1050; margin: auto 22px 45px 0px !important; padding: 0px !impor
 
 {% include "db_product/modal/global_delivery_charge_modal.html" %}
 {% include "db_product/modal/sold_count_modal.html" %}
+<!-- Product Platform Sync Modal -->
+<div class="modal fade" id="ProductPlatformSyncModal" tabindex="-1" aria-labelledby="ProductPlatformSyncModalLabel"
+    aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+            <div class="modal-header border-bottom-0 py-2 bg-grd-primary">
+                <h5 class="modal-title d-flex align-items-center gap-2" id="ProductPlatformSyncModalLabel">
+                    <i class="bi bi-arrow-repeat"></i>
+                    <span>Sync Product to Platform</span>
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <!-- Selected Product Summary -->
+                <div class="d-flex align-items-center gap-3 p-3 border rounded-3 mb-3 bg-light">
+                    <img id="syncProductImage" src="" alt="" width="64" height="64"
+                        class="rounded-3 object-fit-cover border flex-shrink-0">
+                    <div class="min-w-0 flex-grow-1">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span class="badge bg-secondary-subtle text-secondary-emphasis" id="syncProductId">#</span>
+                            <h6 class="mb-0 text-truncate" id="syncProductName">Product Name</h6>
+                        </div>
+                        <p class="mb-1 small text-secondary" id="syncProductCategory">Category: —</p>
+                        <div class="small fw-semibold">
+                            <span id="syncProductPrice">৳0</span>
+                            <span class="text-success ms-2 d-none" id="syncProductDiscount"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Platform Selector -->
+                <div class="mb-3">
+                    <label for="syncPlatformSelect" class="form-label fw-medium">Select Platform</label>
+                    <select class="form-select" id="syncPlatformSelect">
+                        <option value="">-- Choose a platform --</option>
+                        <option value="facebook">Facebook Shop (Catalog)</option>
+                        <option value="pathao">Pathao Merchant Shop</option>
+                        <option value="other">Other Third-Party Shop</option>
+                    </select>
+                </div>
+
+                <!-- Action Buttons (shown after platform selection) -->
+                <div id="syncActionsWrap" class="d-none mb-3">
+                    <label class="form-label fw-medium d-block mb-2">Actions</label>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-primary px-4 d-inline-flex align-items-center gap-2"
+                            id="syncActionAdd" data-sync-action="add">
+                            <span class="spinner-border spinner-border-sm d-none" role="status"
+                                aria-hidden="true"></span>
+                            <i class="bi bi-plus-circle"></i>
+                            <span>Add</span>
+                        </button>
+                        <button type="button"
+                            class="btn btn-info text-white px-4 d-inline-flex align-items-center gap-2"
+                            id="syncActionSearch" data-sync-action="search">
+                            <span class="spinner-border spinner-border-sm d-none" role="status"
+                                aria-hidden="true"></span>
+                            <i class="bi bi-search"></i>
+                            <span>Search</span>
+                        </button>
+                        <button type="button" class="btn btn-outline-danger px-4 d-inline-flex align-items-center gap-2"
+                            id="syncActionDelete" data-sync-action="delete">
+                            <span class="spinner-border spinner-border-sm d-none" role="status"
+                                aria-hidden="true"></span>
+                            <i class="bi bi-trash"></i>
+                            <span>Delete</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Process / Status Alert Area -->
+                <div id="syncStatusArea" class="d-none" role="status" aria-live="polite">
+                    <div id="syncStatusAlert" class="alert mb-0 d-flex align-items-start gap-2">
+                        <span id="syncStatusIcon" class="mt-1"></span>
+                        <div class="flex-grow-1">
+                            <div class="fw-semibold" id="syncStatusTitle"></div>
+                            <div class="small" id="syncStatusMessage"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Search Overview Card (shown on Search action) -->
+                <div id="syncSearchOverview" class="card border mt-3 d-none">
+                    <div class="card-header bg-light py-2 d-flex align-items-center justify-content-between">
+                        <span class="fw-semibold small"><i class="bi bi-box-seam me-1"></i>Remote Product
+                            Overview</span>
+                        <span class="badge bg-secondary-subtle text-secondary-emphasis"
+                            id="syncOverviewPlatform">—</span>
+                    </div>
+                    <div class="card-body py-3">
+                        <div class="row g-3 align-items-start">
+                            <div class="col-auto">
+                                <img id="syncOverviewImage" src="" alt="" width="72" height="72"
+                                    class="rounded-3 object-fit-cover border">
+                            </div>
+                            <div class="col">
+                                <div class="row g-2 small">
+                                    <div class="col-sm-6">
+                                        <span class="text-secondary d-block">External ID</span>
+                                        <span class="fw-medium" id="syncOverviewExternalId">—</span>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <span class="text-secondary d-block">Sync Status</span>
+                                        <span class="badge bg-success-subtle text-success-emphasis"
+                                            id="syncOverviewStatus">—</span>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <span class="text-secondary d-block">Product Name</span>
+                                        <span class="fw-medium" id="syncOverviewName">—</span>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <span class="text-secondary d-block">Price</span>
+                                        <span class="fw-medium" id="syncOverviewPrice">—</span>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <span class="text-secondary d-block">Category</span>
+                                        <span class="fw-medium" id="syncOverviewCategory">—</span>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <span class="text-secondary d-block">Last Checked</span>
+                                        <span class="fw-medium" id="syncOverviewUpdated">—</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer py-2">
+                <span class="small text-secondary me-auto">Connected to third-party product sync API.</span>
+                <button type="button" class="btn btn-secondary btn-sm px-3" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    (function () {
+        if (window.__platformSyncBound) return;
+        window.__platformSyncBound = true;
+
+        var SYNC_API_URL = "{% url 'api:product_sync_third_party' %}";
+        var activeProduct = null;
+        var activeController = null;
+
+        function getEl(id) {
+            return document.getElementById(id);
+        }
+
+        function getCookie(name) {
+            var match = document.cookie.split(";").map(function (c) { return c.trim(); }).find(function (c) {
+                return c.indexOf(name + "=") === 0;
+            });
+            return match ? decodeURIComponent(match.substring(name.length + 1)) : "";
+        }
+
+        function abortActiveRequest() {
+            if (activeController) {
+                activeController.abort();
+                activeController = null;
+            }
+        }
+
+        function setButtonsBusy(busy, activeAction) {
+            ["add", "search", "delete"].forEach(function (action) {
+                var btn = document.querySelector('#ProductPlatformSyncModal [data-sync-action="' + action + '"]');
+                if (!btn) return;
+                var spinner = btn.querySelector(".spinner-border");
+                var icon = btn.querySelector("i");
+                btn.disabled = busy;
+                if (spinner && icon) {
+                    if (busy && action === activeAction) {
+                        spinner.classList.remove("d-none");
+                        icon.classList.add("d-none");
+                    } else {
+                        spinner.classList.add("d-none");
+                        icon.classList.remove("d-none");
+                    }
+                }
+            });
+            var select = getEl("syncPlatformSelect");
+            if (select) select.disabled = busy;
+        }
+
+        function showStatus(type, title, message) {
+            var area = getEl("syncStatusArea");
+            var alertEl = getEl("syncStatusAlert");
+            var iconEl = getEl("syncStatusIcon");
+            var titleEl = getEl("syncStatusTitle");
+            var msgEl = getEl("syncStatusMessage");
+            if (!area || !alertEl || !iconEl || !titleEl || !msgEl) return;
+
+            area.classList.remove("d-none");
+            alertEl.className = "alert mb-0 d-flex align-items-start gap-2";
+
+            if (type === "loading") {
+                alertEl.classList.add("alert-info");
+                iconEl.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>';
+            } else if (type === "success") {
+                alertEl.classList.add("alert-success");
+                iconEl.innerHTML = '<i class="bi bi-check-circle-fill"></i>';
+            } else if (type === "error") {
+                alertEl.classList.add("alert-danger");
+                iconEl.innerHTML = '<i class="bi bi-x-circle-fill"></i>';
+            } else {
+                alertEl.classList.add("alert-secondary");
+                iconEl.innerHTML = '<i class="bi bi-info-circle-fill"></i>';
+            }
+
+            titleEl.textContent = title;
+            msgEl.textContent = message;
+        }
+
+        function resetFeedback() {
+            abortActiveRequest();
+            setButtonsBusy(false, null);
+            var statusArea = getEl("syncStatusArea");
+            var overview = getEl("syncSearchOverview");
+            if (statusArea) statusArea.classList.add("d-none");
+            if (overview) overview.classList.add("d-none");
+        }
+
+        function resetModalState() {
+            var select = getEl("syncPlatformSelect");
+            var actionsWrap = getEl("syncActionsWrap");
+            if (select) select.value = "";
+            if (actionsWrap) actionsWrap.classList.add("d-none");
+            resetFeedback();
+        }
+
+        function renderOverview(platformLabel, overviewData) {
+            if (!overviewData) return;
+            var overview = getEl("syncSearchOverview");
+            if (!overview) return;
+
+            getEl("syncOverviewPlatform").textContent = platformLabel;
+            getEl("syncOverviewImage").src = overviewData.image || (activeProduct && activeProduct.image) || "";
+            getEl("syncOverviewImage").alt = overviewData.name || (activeProduct && activeProduct.name) || "";
+            getEl("syncOverviewExternalId").textContent = overviewData.external_id || overviewData.retailer_id || "—";
+            getEl("syncOverviewStatus").textContent = overviewData.status || "Synced";
+            getEl("syncOverviewName").textContent = overviewData.name || "—";
+            getEl("syncOverviewPrice").textContent = overviewData.price || "—";
+            getEl("syncOverviewCategory").textContent = overviewData.category || "—";
+            getEl("syncOverviewUpdated").textContent = overviewData.updated_at || new Date().toLocaleString();
+
+            overview.classList.remove("d-none");
+        }
+
+        document.addEventListener("click", function (e) {
+            var trigger = e.target.closest(".js-platform-sync-btn");
+            if (trigger) {
+                activeProduct = {
+                    id: trigger.dataset.productId || "",
+                    name: trigger.dataset.productName || "",
+                    price: trigger.dataset.productPrice || "0",
+                    discount: trigger.dataset.productDiscount || "",
+                    category: trigger.dataset.productCategory || "—",
+                    image: trigger.dataset.productImage || ""
+                };
+
+                resetModalState();
+
+                var img = getEl("syncProductImage");
+                var idEl = getEl("syncProductId");
+                var nameEl = getEl("syncProductName");
+                var catEl = getEl("syncProductCategory");
+                var priceEl = getEl("syncProductPrice");
+                var discountEl = getEl("syncProductDiscount");
+
+                if (img) {
+                    img.src = activeProduct.image;
+                    img.alt = activeProduct.name;
+                }
+                if (idEl) idEl.textContent = "#" + activeProduct.id;
+                if (nameEl) nameEl.textContent = activeProduct.name;
+                if (catEl) catEl.textContent = "Category: " + activeProduct.category;
+                if (priceEl) priceEl.textContent = "৳" + activeProduct.price;
+                if (discountEl) {
+                    if (activeProduct.discount && activeProduct.discount !== activeProduct.price && activeProduct.discount !== "None") {
+                        discountEl.textContent = "Discount: ৳" + activeProduct.discount;
+                        discountEl.classList.remove("d-none");
+                    } else {
+                        discountEl.textContent = "";
+                        discountEl.classList.add("d-none");
+                    }
+                }
+                return;
+            }
+
+            var actionBtn = e.target.closest("#ProductPlatformSyncModal [data-sync-action]");
+            if (!actionBtn) return;
+
+            var select = getEl("syncPlatformSelect");
+            if (!select || !select.value) {
+                showStatus("error", "Platform required", "Please select a platform first.");
+                return;
+            }
+
+            if (!activeProduct || !activeProduct.id) {
+                showStatus("error", "Product missing", "Please reopen the sync modal from a product row.");
+                return;
+            }
+
+            var action = actionBtn.dataset.syncAction;
+            var platform = select.value;
+            var platformLabel = select.options[select.selectedIndex].text;
+            var overview = getEl("syncSearchOverview");
+            if (overview) overview.classList.add("d-none");
+
+            var loadingMeta = {
+                add: { title: "Adding product...", msg: "Sending product #" + activeProduct.id + " to " + platformLabel + "." },
+                search: { title: "Searching product...", msg: "Fetching product overview from " + platformLabel + "." },
+                delete: { title: "Deleting product...", msg: "Removing product #" + activeProduct.id + " from " + platformLabel + "." }
+            };
+            var successTitles = {
+                add: "Product synced successfully",
+                search: "Product found",
+                delete: "Product deleted"
+            };
+            var errorTitles = {
+                add: "Add failed",
+                search: "Search failed",
+                delete: "Delete failed"
+            };
+
+            abortActiveRequest();
+            var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+            activeController = controller;
+            setButtonsBusy(true, action);
+
+            var meta = loadingMeta[action] || { title: "Processing...", msg: "Contacting " + platformLabel + "..." };
+            showStatus("loading", meta.title, meta.msg);
+
+            fetch(SYNC_API_URL, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": getCookie("csrftoken")
+                },
+                body: JSON.stringify({
+                    product_id: activeProduct.id,
+                    platform: platform,
+                    action: action
+                }),
+                signal: controller ? controller.signal : undefined
+            })
+                .then(function (resp) {
+                    return resp.json().catch(function () {
+                        return { status: false, message: "Invalid server response (HTTP " + resp.status + ")." };
+                    }).then(function (payload) {
+                        return { ok: resp.ok, payload: payload };
+                    });
+                })
+                .then(function (res) {
+                    var payload = res.payload || {};
+                    if (!res.ok || !payload.status) {
+                        showStatus(
+                            "error",
+                            errorTitles[action] || "Sync failed",
+                            payload.message || "Request failed. Please try again."
+                        );
+                        return;
+                    }
+
+                    showStatus(
+                        "success",
+                        successTitles[action] || "Success",
+                        payload.message || "Operation completed successfully."
+                    );
+                    if (action === "search" && payload.data && payload.data.overview) {
+                        renderOverview(payload.platform_label || platformLabel, payload.data.overview);
+                    }
+                })
+                .catch(function (err) {
+                    if (err && err.name === "AbortError") return;
+                    showStatus("error", errorTitles[action] || "Request error", (err && err.message) || "Network error occurred.");
+                })
+                .finally(function () {
+                    if (activeController === controller) {
+                        activeController = null;
+                    }
+                    setButtonsBusy(false, null);
+                });
+        });
+
+        document.addEventListener("change", function (e) {
+            if (!e.target || e.target.id !== "syncPlatformSelect") return;
+            resetFeedback();
+            var actionsWrap = getEl("syncActionsWrap");
+            if (!actionsWrap) return;
+            if (e.target.value) {
+                actionsWrap.classList.remove("d-none");
+            } else {
+                actionsWrap.classList.add("d-none");
+            }
+        });
+
+        document.addEventListener("hidden.bs.modal", function (e) {
+            if (e.target && e.target.id === "ProductPlatformSyncModal") {
+                resetModalState();
+            }
+        });
+    })();
+</script>

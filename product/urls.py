@@ -24,6 +24,9 @@ from .api_views import (
     site_pages_api,
     GuestCartRefreshAPIView,
     MergeGuestCartWishlistAPIView,
+
+
+    ProductSyncForThirdParty,
 )
 from rest_framework.routers import DefaultRouter
 
@@ -76,4 +79,7 @@ urlpatterns = [
     path('wishlist/remove/<int:wishlist_id>/', RemoveWishlistAPIView.as_view()),
     path("cart-wishlist/merge/", MergeGuestCartWishlistAPIView.as_view()),
 
+
+    # Third Party Product Add by Sync View---------
+    path("product-sync/third-party/", ProductSyncForThirdParty.as_view(), name="product_sync_third_party"),
 ]
