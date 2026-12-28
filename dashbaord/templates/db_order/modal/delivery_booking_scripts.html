@@ -221,8 +221,8 @@ if (!window.__deliveryBookingBound) {
                     <button type="button" class="btn btn-outline-primary btn-sm" onclick="trackParcel('${orderId}', '${data.tracking_number}')" style="margin-right: 5px;">
                         <i class="lni lni-map-marker"></i> Track Parcel
                     </button>
-                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="trackParcel('${orderId}', '${data.tracking_number}')">
-                        <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="deleteParcel('${orderId}', '${data.tracking_number}')">
+                        <i class="bi bi-trash me-1"></i>Delete
                     </button>
                 </div>
 
@@ -412,6 +412,38 @@ if (!window.__deliveryBookingBound) {
                         })[char])}
                 </div>
             `;
+        }
+    };
+
+    window.deleteParcel = async function (orderId, trackingNumber) {
+        if (!confirm("Are you sure you want to delete this parcel? This action cannot be undone.")) {
+            return;
+        }
+
+        try {
+            const response = await fetch(`/api/v1/delete-parcel/${encodeURIComponent(trackingNumber)}/`, {
+                method: "DELETE",
+                headers: {
+                    "X-Requested-With": "XMLHttpRequest",
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": document.querySelector('[name=csrfmiddlewaretoken]').value
+                }
+            });
+
+            const data = await response.json();
+            console.log("Delete parcel response:", data);
+
+            if (!data.success) {
+                throw new Error(data.message || "Failed to delete the parcel.");
+            }
+
+            alert("Parcel deleted successfully.");
+            // Optionally, refresh the delivery options modal or remove the deleted parcel from the UI
+            window.deliveryOptionFun(orderId);
+
+        } catch (error) {
+            console.error("Error deleting parcel:", error);
+            alert(`Error: ${error.message}`);
         }
     };
 
