@@ -10,7 +10,7 @@ from .api_views import (
     PlaceOrderAPIView,
     CustomerAddressListAPIView,
     CustomerAddressDetailAPIView,
-    ParcelDeleteView,
+    ParcelView,
     # SteadfastWebhookView,
 )
 
@@ -40,7 +40,9 @@ urlpatterns = [
     path('api/order/<str:order_id>/', OrderDetailAPIView.as_view(), name='order_detail_api'),
     
     
-    path('api/v1/delete-parcel/<str:tracking_number>/', ParcelDeleteView.as_view(), name='delete_parcel'),
+    path('orders/delivery-option-submit/<int:pk>/', OrderDeliveryOptionSubmitView.as_view(), name='order_delivery_option_submit'),
+    path('api/v1/delete-parcel/<str:tracking_number>/', ParcelView.as_view(), name='delete_parcel'),
+    path('api/v1/add-parcel/<int:order_id>/', ParcelView.as_view(), name='add_parcel'),
     path('api/v1/delivery-options/', DeliveryOptionListAPIView.as_view(), name="delivery-options"),
     path('api/v1/shipment-info/<int:order_id>/', ShipmentSerializerAPIView.as_view(), name="shipment-info"),
     
@@ -52,7 +54,6 @@ urlpatterns = [
     path('order-detail/<int:id>/', OrderDetailView.as_view(), name='order_detail'),
     path('order-detail/<int:pk>/update/', OrderUpdateView.as_view(), name='order_update_full'),
     path('orders/delete/<int:pk>/', OrderDeleteView.as_view(), name='order_delete'),
-    path('orders/delivery-option-submit/<int:pk>/', OrderDeliveryOptionSubmitView.as_view(), name='order_delivery_option_submit'),
     path('orders/<int:id>/invoice/', OrderInvoiceView.as_view(), name='order_invoice'),
     path('orders/<int:id>/bill/', OrderBillView.as_view(), name='order_bill'),    path('order-detail/<int:order_id>/update/', update_order, name='order_update'),
     path('orders/<int:pk>/update-status/', OrderStatusUpdateView.as_view(), name='order_status_update'),

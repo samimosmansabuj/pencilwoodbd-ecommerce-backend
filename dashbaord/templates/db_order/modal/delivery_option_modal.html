@@ -4,7 +4,15 @@
             <form method="POST" id="deliveryOptionForm" data-url="{% url 'order_delivery_option_submit' 0 %}" novalidate>
                 {% csrf_token %}
                 <div class="modal-header">
-                    <h5 class="modal-title text-danger">Shipping Information</h5>
+                    <h5 class="modal-title text-danger">
+                        Shipping Information 
+                        <button type="button" class="btn btn-outline-primary btn-sm" onclick="openAddParcelForm()" id="openAddParcelFormBtn">
+                            <i class="lni lni-plus"></i> Add Tracking Field
+                        </button>
+                        <button type="button" class="btn btn-outline-primary btn-sm" onclick="closeAddParcelForm()" id="closeAddParcelFormBtn" style="display: none;">
+                            <i class="lni lni-plus"></i> Remove Tracking Field
+                        </button>
+                    </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
 
@@ -22,6 +30,8 @@
                     </div>
                     <div class="alert alert-danger mt-3 small">
                         Once submitted, parcel will be created in the selected logistics panel.
+                    </div>
+                    <div class="row g-3" id="include-parcel-tracking-id">
                     </div>
                 </div>
 
@@ -56,11 +66,19 @@
                 e.preventDefault();
 
                 const selectedOption = document.querySelector('input[name="logistics_partner"]:checked');
+                const trackingIdInput = document.querySelector('input[name="tracking_id"]');
+
+                if (trackingIdInput && trackingIdInput.value.trim() === "") {
+                    alert("Please enter a tracking ID.");
+                    return;
+                }
 
                 if (!selectedOption) {
                     alert("Please select a delivery option.");
                     return;
                 }
+
+
 
                 const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
 
@@ -144,7 +162,8 @@
                         "X-CSRFToken": csrfToken
                     },
                     body: JSON.stringify({
-                        logistics_partner: selectedOption.value
+                        logistics_partner: selectedOption.value,
+                        tracking_id: trackingIdInput ? trackingIdInput.value.trim() : null
                     })
                 })
                 .then(response => response.json())

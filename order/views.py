@@ -2260,6 +2260,16 @@ class OrderDeliveryOptionSubmitView(LoginRequiredMixin, View):
                 data = json.loads(request.body)
                 logistics_partner = self.get_logistics_partners(data)
                 order = self.get_order(kwargs.get("pk"))
+                
+                tracking_id = data.get("tracking_id", None)
+                if tracking_id:
+                    order_shipped_data = order.shipments.create(
+                        courier=logistics_partner,
+                        tracking_number=tracking_id,
+                        status="pending"
+                    )
+                    mark_parcel_requested(order, request.user)
+                    return self.return_response(True, "Tracking ID added successfully.", data=order_shipped_data, status=HTTPStatus.OK)
 
                 if logistics_partner.name == "Pathao":
                     pathao_response = self.pathao_response(logistics_partner, order)

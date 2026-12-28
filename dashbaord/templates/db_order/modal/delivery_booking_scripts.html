@@ -218,11 +218,11 @@ if (!window.__deliveryBookingBound) {
                 <hr>
 
                 <div class="d-flex justify-content-end">
-                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="trackParcel('${orderId}', '${data.tracking_number}')" style="margin-right: 5px;">
-                        <i class="lni lni-map-marker"></i> Track Parcel
-                    </button>
-                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="deleteParcel('${orderId}', '${data.tracking_number}')">
+                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="deleteParcel('${orderId}', '${data.tracking_number}')" style="margin-right: 5px;">
                         <i class="bi bi-trash me-1"></i>Delete
+                    </button>
+                    <button type="button" class="btn btn-outline-primary btn-sm" onclick="trackParcel('${orderId}', '${data.tracking_number}')">
+                        <i class="lni lni-map-marker"></i> Track Parcel
                     </button>
                 </div>
 
@@ -445,6 +445,27 @@ if (!window.__deliveryBookingBound) {
             console.error("Error deleting parcel:", error);
             alert(`Error: ${error.message}`);
         }
+    };
+
+    window.openAddParcelForm = async function () {
+        const includeParcelTrackingId = document.getElementById("include-parcel-tracking-id");
+        includeParcelTrackingId.innerHTML = `
+        <div class='col-12'>
+            <label for='tracking_id' class='form-label'>Tracking ID (Optional)</label>
+            <input type='text' class='form-control' id='tracking_id' name='tracking_id' placeholder='Enter Tracking ID'>
+        </div>
+        `;
+
+        document.getElementById("openAddParcelFormBtn").style.display = "none";
+        document.getElementById("closeAddParcelFormBtn").style.display = "inline-block";
+    };
+
+    window.closeAddParcelForm = async function () {
+        const includeParcelTrackingId = document.getElementById("include-parcel-tracking-id");
+        includeParcelTrackingId.innerHTML = "";
+
+        document.getElementById("openAddParcelFormBtn").style.display = "inline-block";
+        document.getElementById("closeAddParcelFormBtn").style.display = "none";
     };
 
     window.createShippingCard = createShippingCard;
