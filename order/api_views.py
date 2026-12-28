@@ -94,6 +94,43 @@ class ShipmentSerializerAPIView(views.APIView):
                 }, status=status.HTTP_400_BAD_REQUEST
             )
 
+class ParcelDeleteView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+    
+    def get(self, request, *args, **kwargs):
+        return Response(
+            {
+                "success": False,
+                "message": "GET method not allowed for this endpoint."
+            }, status=status.HTTP_405_METHOD_NOT_ALLOWED
+        )
+
+    def delete(self, request, *args, **kwargs):
+        try:
+            tracking_number = kwargs.get("tracking_number")
+            shipment = Shipment.objects.filter(tracking_number=tracking_number).first()
+            if not shipment:
+                return Response(
+                    {
+                        "success": False,
+                        "message": "Shipment not found."
+                    }, status=status.HTTP_404_NOT_FOUND
+                )
+            shipment.delete()
+            return Response(
+                {
+                    "success": True,
+                    "message": "Shipment deleted successfully."
+                }, status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {
+                    "success": False,
+                    "message": safe_error_message(e)
+                }, status=status.HTTP_400_BAD_REQUEST
+            )
+
 class CustomerAddressListAPIView(APIView):
     permission_classes = [IsAuthenticated]
 

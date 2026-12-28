@@ -2377,6 +2377,8 @@ class OrderDeliveryOptionSubmitView(LoginRequiredMixin, View):
                 "raw_response": None,
             }, status=500)
     
+    
+    
     def scan_order_status_update(self, order, new_status):
         # print("Order: ", order.order_id, "Current Status: ", order.status, "New Status: ", new_status)
         

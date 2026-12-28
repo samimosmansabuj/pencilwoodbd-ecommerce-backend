@@ -10,6 +10,7 @@ from .api_views import (
     PlaceOrderAPIView,
     CustomerAddressListAPIView,
     CustomerAddressDetailAPIView,
+    ParcelDeleteView,
     # SteadfastWebhookView,
 )
 
@@ -39,6 +40,7 @@ urlpatterns = [
     path('api/order/<str:order_id>/', OrderDetailAPIView.as_view(), name='order_detail_api'),
     
     
+    path('api/v1/delete-parcel/<str:tracking_number>/', ParcelDeleteView.as_view(), name='delete_parcel'),
     path('api/v1/delivery-options/', DeliveryOptionListAPIView.as_view(), name="delivery-options"),
     path('api/v1/shipment-info/<int:order_id>/', ShipmentSerializerAPIView.as_view(), name="shipment-info"),
     
