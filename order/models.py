@@ -4,7 +4,7 @@ from site_app.order_prefix import get_order_id_prefix
 from django.forms import ValidationError
 from authentication.models import Customer
 from product.models import Product, ProductVariant
-from pencilwoodbd.choices import ORDER_SOURCE, PAYMENT_STATUS, PAYMENT_TYPE, STATUS, REVIEW_STATUS, DELIVERY_TYPE, ORDER_REQUEST_STATUS, ORDER_REQUEST_WORK_STATUS, ORDER_ATTEMPT_STATUS
+from pencilwoodbd.choices import ORDER_SOURCE, PAYMENT_STATUS, PAYMENT_TYPE, STATUS, REVIEW_STATUS, DELIVERY_TYPE, ORDER_REQUEST_STATUS, ORDER_REQUEST_WORK_STATUS, ORDER_ATTEMPT_STATUS, SALES_CHANNEL
 from .choice import WebhookLogTypeChoice
 from datetime import datetime
 from site_app.models import DeliveryOption
@@ -54,6 +54,7 @@ class Order(models.Model):
     customer_company = models.CharField(max_length=255, blank=True, default="")
     customer_second_phone = models.CharField(max_length=20, blank=True, default="")
     customer_email = models.EmailField(max_length=200, blank=True, default="")
+    channel = models.CharField(max_length=20, choices=SALES_CHANNEL.choices, default=SALES_CHANNEL.RETAIL, db_index=True)
 
     shipping_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     tax_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
@@ -94,6 +95,7 @@ class Order(models.Model):
     landing_url = models.CharField(max_length=500, blank=True, null=True)
     
     note = models.TextField(blank=True, null=True)
+    staff_note = models.TextField(blank=True, default="")
     delivery_type = models.CharField(max_length=50, choices=DELIVERY_TYPE.choices, default=DELIVERY_TYPE.HOME_DELIVERY)
     delivery_date = models.DateField(null=True, blank=True)
     delivered_at = models.DateTimeField(null=True, blank=True, help_text="Auto-set the moment status changes to Delivered")

@@ -135,7 +135,7 @@ def product_cards(products, now=None):
 
 def product_search_queryset(query, exclude_ids=()):
     qs = (
-        Product.objects.filter(status=CATEGORY_PRODUCT_STATUS.ACTIVE, is_gift_only=False)
+        Product.objects.filter(status=CATEGORY_PRODUCT_STATUS.ACTIVE, is_gift_only=False, is_retail=True)
         .select_related("category")
         .prefetch_related("variants", "gift_product")
     )
@@ -300,7 +300,7 @@ def _validate_product_rows(raw_rows, errors):
             errors.setdefault("products", []).append(f"'{name}' is added twice.")
             continue
         seen.add(pid)
-        if product.status != CATEGORY_PRODUCT_STATUS.ACTIVE or product.is_gift_only:
+        if product.status != CATEGORY_PRODUCT_STATUS.ACTIVE or product.is_gift_only or not product.is_retail:
             errors.setdefault("products", []).append(f"'{name}' is not an active, sellable product.")
             continue
 

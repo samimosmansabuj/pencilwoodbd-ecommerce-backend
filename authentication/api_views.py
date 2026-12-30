@@ -12,6 +12,7 @@ from .utils import normalize_bd_phone, phone_lookup_variants
 from pencilwoodbd.extra_module import safe_error_message
 from pencilwoodbd.throttles import OTPVerifyRateThrottle, GoogleAuthRateThrottle
 from campaigns.models import Campaign
+from product.channels import RETAIL, normalize_channel
 
 class PhoneCheckAPIView(APIView):
     permission_classes = [AllowAny]
@@ -374,30 +375,33 @@ def _merge_guest_cart_and_wishlist(customer, data):
             product = Product.objects.get(id=row.get("product_id"))
         except Product.DoesNotExist:
             continue
+        channel = normalize_channel(row.get("channel"))
+        if not product.sells_in(channel):
+            continue
 
         variant = None
         if row.get("variant_id"):
             variant = ProductVariant.objects.filter(id=row["variant_id"], product=product).first()
 
         campaign = None
-        campaign_slug = str(row.get("campaign") or "").strip()
+        campaign_slug = str(row.get("campaign") or "").strip() if channel == RETAIL else ""
         if campaign_slug:
             campaign = Campaign.objects.filter(slug=campaign_slug).first()
             if campaign is None:
                 continue
 
-        existing = AddToCart.objects.filter(customer=customer, product=product, variant=variant, campaign=campaign).first()
+        existing = AddToCart.objects.filter(customer=customer, product=product, variant=variant, campaign=campaign, channel=channel).first()
         qty = int(row.get("quantity", 1))
 
         if existing:
             existing.quantity += qty
             existing.save()
         else:
-            AddToCart.objects.create(customer=customer, product=product, variant=variant, quantity=qty, campaign=campaign)
+            AddToCart.objects.create(customer=customer, product=product, variant=variant, quantity=qty, campaign=campaign, channel=channel)
 
     for product_id in guest_wishlist:
         try:
-            product = Product.objects.get(id=product_id)
+            product = Product.objects.in_channel(RETAIL).get(id=product_id)
         except Product.DoesNotExist:
             continue
         Wishlist.objects.get_or_create(customer=customer, product=product)

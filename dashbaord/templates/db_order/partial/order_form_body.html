@@ -185,6 +185,13 @@
                         <textarea class="form-control" name="note"
                             rows="2">{% if order %}{{ order.note|default:'' }}{% endif %}</textarea>
                     </div>
+
+                    {% if not is_update %}
+                    <div class="mb-3">
+                        <label class="form-label">Staff Note <span class="text">(optional)</span></label>
+                        <textarea class="form-control" name="staff_note" rows="2"></textarea>
+                    </div>
+                    {% endif %}
                 </div>
             </div>
 

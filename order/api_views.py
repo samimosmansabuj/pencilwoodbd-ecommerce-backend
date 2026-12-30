@@ -42,6 +42,7 @@ from pencilwoodbd.extra_module import safe_error_message
 from site_app.bd_districts import normalize_district
 from campaigns import checkout as campaign_checkout, delivery as campaign_delivery
 from campaigns.models import Campaign
+from product.channels import WHOLESALE, channel_q, offered_as_gift, quantity_error, request_channel, unavailable_message
 
 class DeliveryOptionListAPIView(views.APIView):
     permission_classes = [permissions.AllowAny]
@@ -358,7 +359,7 @@ def build_gift_line_items(product, quantity, district=None):
 
     for gift in gift_rows:
         gift_product = gift.gift_product
-        if not gift_product:
+        if not gift_product or not offered_as_gift(gift_product):
             continue
 
         base_price = gift_product.discount_price or gift_product.price
@@ -411,6 +412,7 @@ class CheckoutSummaryAPIView(APIView):
     def get(self, request):
         try:
             selected_district = request.query_params.get("district")
+            channel = request_channel(request)
             items_data = []
             results = []
             subtotal = Decimal("0")
@@ -419,7 +421,8 @@ class CheckoutSummaryAPIView(APIView):
             if request.user.is_authenticated and getattr(request.user, "customer_profile", None):
                 customer = request.user.customer_profile
                 cart_ids = request.query_params.getlist("cart_ids")
-                cart_items = AddToCart.objects.select_related("product", "variant", "campaign").filter(customer=customer)
+                cart_items = AddToCart.objects.select_related("product", "variant", "campaign").filter(
+                    channel_q(channel, "product__"), customer=customer, channel=channel)
                 if cart_ids:
                     cart_items = cart_items.filter(id__in=cart_ids)
 
@@ -432,7 +435,7 @@ class CheckoutSummaryAPIView(APIView):
                      "campaign_slug": ci.campaign.slug if ci.campaign_id else None,
                      "line_id": ci.id, "is_customized": ci.is_customized}
                     for ci in cart_rows
-                ])
+                ], channel=channel)
                 # The summary never fails because a campaign ended / ran out: those lines fall back to the
                 # regular price and are flagged (campaign_valid=false) so the checkout page can show the
                 # "price changed" panel. Only Place Order answers 409 price_changed.
@@ -456,7 +459,7 @@ class CheckoutSummaryAPIView(APIView):
                         "delivery_charge": 0,
                         "is_gift": False,
                     }
-                    if line_result.applies:
+                    if line_result.applies or channel == WHOLESALE:
                         row["price"] = line_result.regular_unit_price
                         row["total"] = line_result.line_total
                         row.update(campaign_checkout.line_pricing_payload(line_result))
@@ -481,7 +484,7 @@ class CheckoutSummaryAPIView(APIView):
                 prepared = []
                 for line_index, row in enumerate(guest_items):
                     product = Product.objects.filter(id=row.get("product_id")).first()
-                    if not product or product.is_gift_only:
+                    if not product or product.is_gift_only or not product.sells_in(channel):
                         continue
                     variant = None
                     if row.get("variant_id"):
@@ -497,7 +500,7 @@ class CheckoutSummaryAPIView(APIView):
                      "campaign_slug": (str(pr[1].get("campaign") or "").strip() or None), "line_id": pr[0],
                      "surface": pr[1].get("surface")}
                     for pr in prepared
-                ])
+                ], channel=channel)
                 # The summary never fails because a campaign ended / ran out: those lines fall back to the
                 # regular price and are flagged (campaign_valid=false) so the checkout page can show the
                 # "price changed" panel. Only Place Order answers 409 price_changed.
@@ -508,7 +511,7 @@ class CheckoutSummaryAPIView(APIView):
                     price = variant.price if variant else product.price
                     discount_price = ((variant.discount_price if variant else product.discount_price) or price) + extra
                     line_total = discount_price * quantity
-                    if line_result.applies:
+                    if line_result.applies or channel == WHOLESALE:
                         discount_price = line_result.final_unit_price
                         line_total = line_result.line_total
 
@@ -701,6 +704,7 @@ class PlaceOrderAPIView(APIView):
                         status=400
                     )
 
+                channel = request_channel(request)
                 cart_ids_in_request = request.data.get("cart_ids", [])
                 items_in_request = request.data.get("items", [])
                 customization_notes = request.data.get("customization_notes") or {}
@@ -778,6 +782,14 @@ class PlaceOrderAPIView(APIView):
                     if not cart_items.exists():
                         return Response({"status": False, "message": "Cart empty"}, status=400)
 
+                    wrong_channel = next((ci for ci in cart_items if ci.channel != channel), None)
+                    if wrong_channel:
+                        transaction.set_rollback(True)
+                        return Response(
+                            {"status": False, "message": unavailable_message(wrong_channel.product, channel)},
+                            status=400,
+                        )
+
                     active_cart_items = [
                         ci for ci in cart_items if ci.product.status == CATEGORY_PRODUCT_STATUS.ACTIVE
                     ]
@@ -834,6 +846,16 @@ class PlaceOrderAPIView(APIView):
                         return Response({"status": False, "message": "Cart empty"}, status=400)
                     should_delete_cart = None
 
+                unavailable = next((l["product"] for l in line_items if not l["product"].sells_in(channel)), None)
+                if unavailable:
+                    transaction.set_rollback(True)
+                    return Response({"status": False, "message": unavailable_message(unavailable, channel)}, status=400)
+                if channel == WHOLESALE:
+                    error = quantity_error([(l["product"], l["quantity"]) for l in line_items])
+                    if error:
+                        transaction.set_rollback(True)
+                        return Response({"status": False, "message": error}, status=400)
+
                 gift_only_names = [l["product"].name for l in line_items if l["product"].is_gift_only]
                 if gift_only_names:
                     return Response(
@@ -870,6 +892,7 @@ class PlaceOrderAPIView(APIView):
 
                 recent_candidates = Order.objects.filter(
                     customer=customer,
+                    channel=channel,
                     shipping_address=address.street_01,
                     created_at__gte=timezone.now() - timedelta(seconds=30),
                 ).prefetch_related("order_items")
@@ -892,7 +915,7 @@ class PlaceOrderAPIView(APIView):
                             status=201,
                         )
 
-                campaign_results = campaign_checkout.resolve_lines(line_items, lock=True)
+                campaign_results = campaign_checkout.resolve_lines(line_items, lock=True, channel=channel)
                 changed = campaign_checkout.price_changed_payload(campaign_results)
                 if changed:
                     return Response(changed, status=409)
@@ -948,6 +971,7 @@ class PlaceOrderAPIView(APIView):
                     return Response({"status": False, "message": str(oe)}, status=400)
 
                 order = Order.objects.create(
+                    channel=channel,
                     customer=customer,
                     customer_name=str(name or "").strip()[:100],
                     whatsapp=str(request.data.get("whatsapp") or "").strip()[:20],
@@ -1016,6 +1040,9 @@ class PlaceOrderAPIView(APIView):
                         price = product.price
                         discount_price = product.discount_price or product.price
 
+                    if channel == WHOLESALE:
+                        price = discount_price = line_result.current
+
                     item_note = line.get("customization_note") or ""
                     line_is_customized = bool(line.get("is_customized"))
                     extra = customization_extra(product, line_is_customized, variant)
@@ -1039,6 +1066,7 @@ class PlaceOrderAPIView(APIView):
                     total += discount_price * quantity
 
                     gift_rows = product.gift_product.select_related("gift_product").all() if line_result.gifts_included else []
+                    gift_rows = [g for g in gift_rows if g.gift_product and offered_as_gift(g.gift_product)]
                     for gift in gift_rows:
                         gift_product = gift.gift_product
                         if not gift_product:

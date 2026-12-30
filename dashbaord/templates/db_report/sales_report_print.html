@@ -49,6 +49,10 @@
       &middot; Generated {{ generated_at|date:"d M Y, h:i A" }} by {{ generated_by.get_full_name|default:generated_by.get_username }}
     </div>
 
+    {% if report.kind != "all" %}
+    <div class="meta">Order type: <b>{{ report.kind_label }}</b></div>
+    {% endif %}
+
     {% if sec.sales or sec.lost or sec.profit or sec.expense or sec.delivered %}
     <h2>Summary</h2>
     <div class="grid">
@@ -72,13 +76,27 @@
       <div class="box {% if report.profit < 0 %}bad{% else %}good{% endif %}"><small>Estimated profit</small><b>{{ report.profit|floatformat:2 }}</b></div>
       <div class="box {% if report.realized_profit < 0 %}bad{% else %}good{% endif %}"><small>Realized profit</small><b>{{ report.realized_profit|floatformat:2 }}</b></div>
       {% endif %}
-      {% if sec.expense %}
+      {% if sec.expense and not report.expense_excluded %}
       <div class="box"><small>Total expense</small><b>{{ report.expense_total|floatformat:2 }}</b></div>
       {% endif %}
       {% if sec.delivered %}
       <div class="box"><small>Delivered ({{ report.delivered_count }} orders)</small><b>{{ report.delivered_total|floatformat:2 }}</b></div>
       {% endif %}
     </div>
+    {% if report.expense_excluded and sec.profit %}
+    <div class="note">Expense is not split by order type, so profit here is before expense.</div>
+    {% endif %}
+    {% if sec.sales and report.by_kind %}
+    <h2>Website vs Manual</h2>
+    <table>
+      <thead><tr><th>Type</th><th class="n">Orders placed</th><th class="n">Valid orders</th><th class="n">Cancelled / returned</th><th class="n">Pcs</th><th class="n">Sales</th><th class="n">Advance</th></tr></thead>
+      <tbody>
+        {% for k in report.by_kind %}
+        <tr>{% if forloop.last %}<th>{{ k.label }}</th>{% else %}<td>{{ k.label }}</td>{% endif %}<td class="n">{{ k.placed }}</td><td class="n">{{ k.valid }}</td><td class="n">{{ k.lost }}</td><td class="n">{{ k.qty }}</td><td class="n">{{ k.sales|floatformat:2 }}</td><td class="n">{{ k.advance|floatformat:2 }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
     {% if sec.profit and report.missing_cost_items %}
     <div class="note">{{ report.missing_cost_items }} item(s) have no cost price, so profit may be higher than shown.</div>
     {% endif %}

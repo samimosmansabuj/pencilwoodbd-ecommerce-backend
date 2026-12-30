@@ -1,0 +1,16 @@
+<section class="dr-section">
+    <div class="dr-head">
+        <h5 class="dr-title">{{ title }}</h5>
+    </div>
+    <div class="dr-grid">
+        {% include 'db_home/partial/report_card.html' with label="Today Orders" value=boxes.orders.amount unit="Taka" orders=boxes.orders.orders %}
+        {% include 'db_home/partial/report_card.html' with label="Today Received" value=boxes.received.amount unit="Taka" orders=boxes.received.orders %}
+        {% include 'db_home/partial/report_card.html' with label="Today Sales" value=boxes.sales.amount unit="Taka" orders=boxes.sales.orders sales_only=1 %}
+        {% include 'db_home/partial/report_card.html' with label="Today Confirmed" value=boxes.confirmed.amount unit="Taka" orders=boxes.confirmed.orders %}
+        {% include 'db_home/partial/report_card.html' with label="Today Cancel" value=boxes.cancel.amount unit="Taka" orders=boxes.cancel.orders %}
+        {% include 'db_home/partial/report_card.html' with label="Today Followup" value=boxes.followup.amount unit="Taka" orders=boxes.followup.orders %}
+        {% include 'db_home/partial/report_card.html' with label="Today Pending" value=boxes.pending.amount unit="Taka" orders=boxes.pending.orders %}
+        {% include 'db_home/partial/report_card.html' with label="Today Urgent" tone="danger" value=boxes.urgent.amount unit="Taka" orders=boxes.urgent.orders %}
+        {% include 'db_home/partial/report_card.html' with label="Today Sales products List" value=boxes.products.pcs unit="Pcs" orders=boxes.products.orders %}
+    </div>
+</section>

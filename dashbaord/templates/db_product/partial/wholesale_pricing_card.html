@@ -1,0 +1,147 @@
+<div class="card d-none" id="pw_wholesale_card">
+    <div class="card-body">
+        <h5 class="mb-3">Wholesale Pricing</h5>
+        <div class="mb-3">
+            <label class="form-label" for="pw_moq">Minimum order quantity</label>
+            <input type="number" min="1" step="1" class="form-control" name="wholesale_min_quantity" id="pw_moq"
+                value="{{ product.wholesale_min_quantity|default_if_none:'' }}">
+        </div>
+        <table class="table table-sm align-middle mb-2">
+            <thead>
+                <tr><th>From</th><th>To</th><th>Price per piece</th><th></th></tr>
+            </thead>
+            <tbody id="pw_slab_rows"></tbody>
+        </table>
+        <button type="button" class="btn btn-sm btn-outline-primary mb-2" id="pw_add_slab">Add row</button>
+        <div class="small text-secondary mb-2" id="pw_slab_preview"></div>
+        <div class="small text-secondary mb-2" id="pw_slab_empty">Not shown on Wholesale pages until pricing is filled in.</div>
+        <div class="text-danger small mb-2" id="pw_slab_error"></div>
+        <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" name="wholesale_allow_below" id="pw_allow_below"
+                {% if product.wholesale_extra_charge %}checked{% endif %}>
+            <label class="form-check-label" for="pw_allow_below">Allow ordering below minimum</label>
+        </div>
+        <div class="mt-2 d-none" id="pw_extra_wrap">
+            <label class="form-label" for="pw_extra_charge">Extra charge per piece</label>
+            <input type="number" min="0" step="0.01" class="form-control" name="wholesale_extra_charge" id="pw_extra_charge"
+                value="{% if product.wholesale_extra_charge %}{{ product.wholesale_extra_charge }}{% endif %}">
+        </div>
+    </div>
+</div>
+
+{% if product %}{{ product.wholesale_slabs|json_script:"pw_slab_data" }}{% endif %}
+
+<script>
+    (function () {
+        var form = document.currentScript.closest("form");
+        var find = function (id) { return form.querySelector("#" + id); };
+        var retail = find("pw_sell_retail");
+        var wholesale = find("pw_sell_wholesale");
+        var moq = find("pw_moq");
+        var body = find("pw_slab_rows");
+        var allow = find("pw_allow_below");
+        var error = find("pw_slab_error");
+        var data = find("pw_slab_data");
+
+        function inputs(tr) {
+            return {
+                from: tr.querySelector("[name=slab_from]"),
+                to: tr.querySelector("[name=slab_to]"),
+                price: tr.querySelector("[name=slab_price]")
+            };
+        }
+
+        function addRow(slab) {
+            var tr = document.createElement("tr");
+            tr.innerHTML =
+                '<td><input type="number" class="form-control form-control-sm" name="slab_from" readonly tabindex="-1"></td>' +
+                '<td><input type="number" min="1" class="form-control form-control-sm" name="slab_to" placeholder="and above"></td>' +
+                '<td><input type="number" min="0" step="0.01" class="form-control form-control-sm" name="slab_price"></td>' +
+                '<td><button type="button" class="btn btn-sm btn-filter" title="Delete"><i class="bi bi-trash"></i></button></td>';
+            var cell = inputs(tr);
+            cell.from.value = slab.from || "";
+            cell.to.value = slab.to || "";
+            cell.price.value = slab.price || "";
+            tr.querySelector("button").addEventListener("click", function () {
+                var wasLast = tr === body.lastElementChild;
+                tr.remove();
+                if (!body.rows.length) addRow({});
+                if (wasLast) inputs(body.lastElementChild).to.value = "";
+                refresh();
+            });
+            body.appendChild(tr);
+        }
+
+        function rows() {
+            return Array.prototype.map.call(body.rows, inputs);
+        }
+
+        function filled() {
+            return !!moq.value || rows().some(function (r) { return r.price.value || r.to.value; });
+        }
+
+        function problem() {
+            if (!filled()) return "";
+            var list = rows();
+            if (!(Number(moq.value) >= 1)) return "Enter a minimum order quantity of 1 or more.";
+            for (var i = 0; i < list.length; i++) {
+                var r = list[i], last = i === list.length - 1;
+                if (!(Number(r.price.value) > 0)) return "Enter a price in every row.";
+                if (!r.from.value || (!last && !r.to.value)) return "Fill in the quantity range in every row.";
+                if (r.to.value && Number(r.to.value) < Number(r.from.value)) return "'To' cannot be smaller than 'From'.";
+                if (i && Number(r.price.value) > Number(list[i - 1].price.value)) return "Price should not go up when quantity goes up.";
+            }
+            return "";
+        }
+
+        function refresh() {
+            var list = rows();
+            list.forEach(function (r, i) {
+                var previous = i ? Number(list[i - 1].to.value) : 0;
+                r.from.value = i ? (previous ? previous + 1 : "") : moq.value;
+            });
+            var parts = list.map(function (r) {
+                if (!r.from.value || !r.price.value) return "";
+                var range = r.to.value ? r.from.value + "–" + r.to.value : r.from.value + "+";
+                return range + " pcs: ৳" + Number(r.price.value) + " per piece";
+            }).filter(Boolean);
+            find("pw_slab_preview").textContent = parts.join(", ");
+            find("pw_slab_empty").classList.toggle("d-none", filled());
+            find("pw_extra_wrap").classList.toggle("d-none", !allow.checked);
+            error.textContent = problem();
+        }
+
+        function syncChannels() {
+            find("pw_wholesale_card").classList.toggle("d-none", !wholesale.checked);
+            form.classList.toggle("pw-no-retail", !retail.checked);
+        }
+
+        [retail, wholesale].forEach(function (toggle) {
+            toggle.addEventListener("change", function () {
+                var none = !retail.checked && !wholesale.checked;
+                if (none) toggle.checked = true;
+                find("pw_sell_error").classList.toggle("d-none", !none);
+                syncChannels();
+            });
+        });
+
+        var saved = data ? JSON.parse(data.textContent) : [];
+        (saved.length ? saved : [{}]).forEach(addRow);
+        find("pw_add_slab").addEventListener("click", function () {
+            addRow({});
+            refresh();
+        });
+        body.addEventListener("input", refresh);
+        moq.addEventListener("input", refresh);
+        allow.addEventListener("change", refresh);
+        form.addEventListener("submit", function (event) {
+            if (wholesale.checked && problem()) {
+                event.preventDefault();
+                refresh();
+                find("pw_wholesale_card").scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+        });
+        syncChannels();
+        refresh();
+    })();
+</script>

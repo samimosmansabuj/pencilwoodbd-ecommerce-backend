@@ -16,6 +16,7 @@ from .otp_log import OTP_OUTCOMES, OTP_OUTCOME_META
 from .where import attach_where
 
 FILTER_KEYS = ("q", "product", "variant", "event_type", "start_date", "end_date")
+PAGE_SIZES = (10, 20, 30)
 
 
 def _parse_date(value):
@@ -30,6 +31,11 @@ def _to_int(value):
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def read_per_page(request):
+    value = _to_int(request.GET.get("per_page"))
+    return value if value in PAGE_SIZES else PAGE_SIZES[-1]
 
 
 def read_filters(request):
@@ -165,6 +171,7 @@ class CustomerActivityView(LoginRequiredMixin, View):
     def get(self, request, pk):
         customer = get_object_or_404(Customer, pk=pk)
         filters = read_filters(request)
+        per_page = read_per_page(request)
 
         base_events = ActivityEvent.objects.filter(customer=customer)
         events = (
@@ -173,7 +180,7 @@ class CustomerActivityView(LoginRequiredMixin, View):
             .order_by("-created_at")
         )
 
-        paginator = Paginator(events, 30)
+        paginator = Paginator(events, per_page)
         page_obj = paginator.get_page(request.GET.get("page", 1))
 
         context = {
@@ -185,7 +192,9 @@ class CustomerActivityView(LoginRequiredMixin, View):
             "event_types": EVENT_TYPE.choices,
             "filters": filters,
             **filter_options(filters),
-            "qs": _querystring(filters),
+            "qs": _querystring(filters, {"per_page": per_page}),
+            "per_page": per_page,
+            "page_sizes": PAGE_SIZES,
             "page_url": request.path,
             "target_id": "activity-tab-content",
             "empty_text": "No activity found for this customer.",
@@ -203,6 +212,7 @@ class VisitorListView(LoginRequiredMixin, View):
         filters = read_filters(request)
         guest_only = request.GET.get("guest_only") == "1"
         source = (request.GET.get("source") or "").strip()
+        per_page = read_per_page(request)
 
         visitors = VisitorProfile.objects.select_related("customer").order_by("-last_seen")
 
@@ -219,7 +229,7 @@ class VisitorListView(LoginRequiredMixin, View):
         if filters["q"]:
             visitors = visitors.filter(visitor_text_q(filters["q"]))
 
-        paginator = Paginator(visitors, 30)
+        paginator = Paginator(visitors, per_page)
         page_obj = paginator.get_page(request.GET.get("page", 1))
 
         attach_where(page_obj.object_list, code_attr=None, url_attr="landing_url", source_attr=None)
@@ -227,7 +237,7 @@ class VisitorListView(LoginRequiredMixin, View):
         if events_filtered:
             self._attach_matches(page_obj.object_list, filters)
 
-        extra = {"guest_only": "1" if guest_only else "", "source": source}
+        extra = {"guest_only": "1" if guest_only else "", "source": source, "per_page": per_page}
         context = {
             "visitors": page_obj,
             "paginator": paginator,
@@ -238,6 +248,9 @@ class VisitorListView(LoginRequiredMixin, View):
             "events_filtered": events_filtered,
             "event_types": EVENT_TYPE.choices,
             "qs": _querystring(filters, extra),
+            "base_qs": _querystring(filters, {**extra, "per_page": ""}),
+            "per_page": per_page,
+            "page_sizes": PAGE_SIZES,
             "page_url": request.path,
             "target_id": "visitor-tab-content",
         }
@@ -286,6 +299,7 @@ class VisitorActivityView(LoginRequiredMixin, View):
     def get(self, request, pk):
         visitor = get_object_or_404(VisitorProfile.objects.select_related("customer"), pk=pk)
         filters = read_filters(request)
+        per_page = read_per_page(request)
 
         base_events = ActivityEvent.objects.filter(visitor=visitor)
         events = (
@@ -294,7 +308,7 @@ class VisitorActivityView(LoginRequiredMixin, View):
             .order_by("-created_at")
         )
 
-        paginator = Paginator(events, 30)
+        paginator = Paginator(events, per_page)
         page_obj = paginator.get_page(request.GET.get("page", 1))
 
         context = {
@@ -305,7 +319,9 @@ class VisitorActivityView(LoginRequiredMixin, View):
             "event_types": EVENT_TYPE.choices,
             "filters": filters,
             **filter_options(filters),
-            "qs": _querystring(filters),
+            "qs": _querystring(filters, {"per_page": per_page}),
+            "per_page": per_page,
+            "page_sizes": PAGE_SIZES,
             "page_url": request.path,
             "target_id": "visitor-activity-tab-content",
             "empty_text": "No activity found for this visitor.",
@@ -333,7 +349,6 @@ def _otp_outcome_q(name):
 
 class OTPActionListView(LoginRequiredMixin, View):
     login_url = "admin_login"
-    per_page = 30
 
     def get(self, request):
         f = {k: (request.GET.get(k) or "").strip() for k in OTP_FILTER_KEYS}
@@ -347,6 +362,7 @@ class OTPActionListView(LoginRequiredMixin, View):
             if f[key] and not _parse_date(f[key]):
                 f[key] = ""
 
+        per_page = read_per_page(request)
         base = OTPAction.objects.all()
         if f["q"]:
             base = base.filter(
@@ -381,11 +397,11 @@ class OTPActionListView(LoginRequiredMixin, View):
             actions = actions.filter(is_verified=True, order__isnull=True)
 
         actions = actions.select_related("visitor", "customer", "order", "order_attempt").order_by("-created_at")
-        paginator = Paginator(actions, self.per_page)
+        paginator = Paginator(actions, per_page)
         page_obj = paginator.get_page(request.GET.get("page", 1))
 
         rows = self._build_rows(page_obj.object_list)
-        qs = urlencode({k: v for k, v in f.items() if v})
+        qs = urlencode({**{k: v for k, v in f.items() if v}, "per_page": per_page})
 
         context = {
             "actions": page_obj,
@@ -397,6 +413,8 @@ class OTPActionListView(LoginRequiredMixin, View):
             "cards": [(key, label, counts[key]) for key, label, _ in OTP_OUTCOMES],
             "purposes": OTP_PURPOSE.choices,
             "qs": qs,
+            "per_page": per_page,
+            "page_sizes": PAGE_SIZES,
             "page_url": request.path,
             "target_id": "otp-tab-content",
             "active_tab": "otp",

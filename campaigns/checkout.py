@@ -5,6 +5,7 @@ from typing import Any, Optional
 from django.utils import timezone
 
 from pencilwoodbd.choices import CAMPAIGN_STATUS, CATEGORY_PRODUCT_STATUS
+from product.channels import RETAIL, WHOLESALE
 from product.models import customization_extra
 
 from .models import Campaign, CampaignProduct
@@ -97,7 +98,31 @@ class LineResult:
         return self.final_unit_price * self.quantity
 
 
-def resolve_lines(lines, now=None, lock=False):
+def resolve_wholesale_lines(lines):
+    totals = {}
+    for line in lines:
+        product_id = line["product"].id
+        totals[product_id] = totals.get(product_id, 0) + int(line.get("quantity") or 0)
+
+    results = []
+    for line in lines:
+        product, variant = line["product"], line.get("variant")
+        unit = product.wholesale_unit_price(totals[product.id])
+        if unit is None:
+            unit = to_decimal(product.wholesale_price)
+        results.append(LineResult(
+            line_id=line.get("line_id"), product=product, variant=variant,
+            quantity=int(line.get("quantity") or 0), campaign_slug=None,
+            regular=unit, current=unit,
+            extra=customization_extra(product, line.get("is_customized"), variant),
+            gifts_included=False, offers_included=False,
+        ))
+    return results
+
+
+def resolve_lines(lines, now=None, lock=False, channel=RETAIL):
+    if channel == WHOLESALE:
+        return resolve_wholesale_lines(lines)
     now = now or timezone.now()
     slugs = {l.get("campaign_slug") for l in lines if l.get("campaign_slug")}
     campaigns = {c.slug: c for c in Campaign.objects.filter(slug__in=slugs)} if slugs else {}
@@ -153,7 +178,7 @@ def resolve_lines(lines, now=None, lock=False):
         elif status == CAMPAIGN_STATUS.UPCOMING:
             r.valid, r.reason = False, REASON_NOT_STARTED
         elif (cp is None or not cp.is_active or product.status != CATEGORY_PRODUCT_STATUS.ACTIVE
-              or product.is_gift_only):
+              or product.is_gift_only or not product.is_retail):
             r.valid, r.reason = False, REASON_PRODUCT_REMOVED
         else:
             wanted[cp.id] = wanted.get(cp.id, 0) + r.quantity

@@ -2,6 +2,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from pencilwoodbd.choices import CATEGORY_PRODUCT_STATUS, INVENTORY_TYPE, OFFER_GIFT_MODE, OFFER_COUNT_MODE
+from product.channels import offered_as_gift
 from product.models import Product, ProductVariant, Category
 from .models import Offer, ProductComboPair
 
@@ -46,7 +47,7 @@ def _qualifier(offer):
     cat_ids = _category_descendants([c.id for c in offer.trigger_categories.all()])
 
     def qualifies(product):
-        if product.is_gift_only:
+        if product.is_gift_only or not product.is_retail:
             return False
         if offer.apply_to_all:
             return True
@@ -141,7 +142,7 @@ def evaluate(lines, picks=None, strict=False, abs_url=None, now=None):
     gift_lines, ui = [], []
 
     # combo partners for all pool products
-    pool_ids = {g.product_id for o in offers for g in o.gifts.all()}
+    pool_ids = {g.product_id for o in offers for g in o.gifts.all() if offered_as_gift(g.product)}
     partners = {}
     if pool_ids:
         for a, b in ProductComboPair.objects.filter(Q(product_a_id__in=pool_ids) | Q(product_b_id__in=pool_ids)).values_list("product_a_id", "product_b_id"):
@@ -265,7 +266,7 @@ def evaluate(lines, picks=None, strict=False, abs_url=None, now=None):
         if offer.gift_mode == OFFER_GIFT_MODE.AUTO:
             for idxs, matched, mult, name, _q in results:
                 for g in offer.gifts.all():
-                    if g.tier_id and g.tier_id != matched.id:
+                    if not offered_as_gift(g.product) or (g.tier_id and g.tier_id != matched.id):
                         continue
                     want = min(g.quantity * mult, cap)
                     if want <= 0:
@@ -299,7 +300,8 @@ def evaluate(lines, picks=None, strict=False, abs_url=None, now=None):
         entry["earned_free"] = earned
         pool = {}
         for g in offer.gifts.all():
-            pool.setdefault(g.product_id, g.product)
+            if offered_as_gift(g.product):
+                pool.setdefault(g.product_id, g.product)
 
         tier_for_lines = top
 
@@ -388,7 +390,7 @@ def evaluate(lines, picks=None, strict=False, abs_url=None, now=None):
 
 def offers_for_product(product, abs_url=None):
     out = []
-    if product.is_gift_only:
+    if product.is_gift_only or not product.is_retail:
         return out
     for offer in _running_offers():
         if not _qualifier(offer)(product):
@@ -398,7 +400,7 @@ def offers_for_product(product, abs_url=None):
             continue
         pool = []
         for g in offer.gifts.all():
-            if g.product.status == CATEGORY_PRODUCT_STATUS.ACTIVE:
+            if g.product.status == CATEGORY_PRODUCT_STATUS.ACTIVE and offered_as_gift(g.product):
                 pool.append({"product_id": g.product_id, "name": g.product.name, "image": _img(g.product, abs_url),
                              "quantity": g.quantity, "variant_count": len(_active_variants(g.product))})
         out.append({

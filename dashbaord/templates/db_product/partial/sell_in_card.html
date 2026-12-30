@@ -1,0 +1,19 @@
+<div class="card">
+    <div class="card-body">
+        <h5 class="mb-3">Sell in</h5>
+        <input type="hidden" name="channel_fields" value="1">
+        <div class="d-flex gap-4">
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" name="sell_retail" id="pw_sell_retail"
+                    {% if not product or product.is_retail %}checked{% endif %}>
+                <label class="form-check-label" for="pw_sell_retail">Retail</label>
+            </div>
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" role="switch" name="sell_wholesale" id="pw_sell_wholesale"
+                    {% if product.is_wholesale %}checked{% endif %}>
+                <label class="form-check-label" for="pw_sell_wholesale">Wholesale</label>
+            </div>
+        </div>
+        <div class="text-danger small mt-2 d-none" id="pw_sell_error">Keep at least one on.</div>
+    </div>
+</div>

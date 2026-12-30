@@ -2,10 +2,11 @@ import calendar
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+from django.db.models import Q
 from django.utils import timezone
 
-from order.models import Order, OrderItem
-from pencilwoodbd.choices import STATUS
+from order.models import Order, OrderItem, OrderRequest
+from pencilwoodbd.choices import ORDER_SOURCE, STATUS
 
 # Orders in these statuses are still "pending" (waiting to be booked with a courier)
 PENDING_STATUSES = [
@@ -18,6 +19,16 @@ PENDING_STATUSES = [
 ]
 
 # Orders that never count as sales
+UNCONFIRMED_STATUSES = [STATUS.NEW, STATUS.FOLLOW_UP]
+WEBSITE_SOURCES = [ORDER_SOURCE.WEBSITE, ORDER_SOURCE.LANDING_PAGE]
+
+ORDER_KINDS = (
+    ("all", "All Orders"),
+    ("website", "Website (Website + Landing Page)"),
+    ("manual", "Manual (Dashboard Orders + Order Requests)"),
+)
+KIND_LABELS = dict(ORDER_KINDS)
+
 NOT_SALES_STATUSES = [STATUS.CANCELLED, STATUS.RETURNED, STATUS.REFUNDED, STATUS.RETURN_PROCESSING]
 
 # Orders that are no longer "open" (never shown as urgent)
@@ -205,6 +216,28 @@ def order_figures(order):
     }
 
 
+def parse_kind(params):
+    kind = params.get("kind")
+    return kind if kind in KIND_LABELS else "all"
+
+
+def request_order_ids():
+    return set(OrderRequest.objects.exclude(converted_order=None).values_list("converted_order_id", flat=True))
+
+
+def is_website_order(order, request_ids):
+    return order.id not in request_ids and order.source in WEBSITE_SOURCES
+
+
+def kind_filter(qs, kind):
+    website = Q(source__in=WEBSITE_SOURCES, order_request__isnull=True)
+    if kind == "website":
+        return qs.filter(website)
+    if kind == "manual":
+        return qs.exclude(website)
+    return qs
+
+
 def _orders_qs():
     return Order.objects.prefetch_related(
         "order_items__variant", "order_items__product"
@@ -218,7 +251,7 @@ def _expense_label(category, labels):
 
 
 # Report
-def build_report(start, end):
+def build_report(start, end, kind="all"):
     """Report for start..end (inclusive dates, Asia/Dhaka calendar days).
 
     Definitions
@@ -237,21 +270,27 @@ def build_report(start, end):
     from site_app.models import MaintenanceCost
 
     placed = list(
-        _orders_qs().filter(created_at__date__gte=start, created_at__date__lte=end)
+        kind_filter(_orders_qs().filter(created_at__date__gte=start, created_at__date__lte=end), kind)
     )
     valid = [o for o in placed if o.status not in NOT_SALES_STATUSES]
     lost = [o for o in placed if o.status in NOT_SALES_STATUSES]
 
     delivered = list(
-        _orders_qs().filter(
-            status=STATUS.DELIVERED,
-            delivered_at__date__gte=start,
-            delivered_at__date__lte=end,
+        kind_filter(
+            _orders_qs().filter(
+                status=STATUS.DELIVERED,
+                delivered_at__date__gte=start,
+                delivered_at__date__lte=end,
+            ),
+            kind,
         )
     )
-    delivered_no_date = Order.objects.filter(
-        status=STATUS.DELIVERED, delivered_at__isnull=True,
-        created_at__date__gte=start, created_at__date__lte=end,
+    delivered_no_date = kind_filter(
+        Order.objects.filter(
+            status=STATUS.DELIVERED, delivered_at__isnull=True,
+            created_at__date__gte=start, created_at__date__lte=end,
+        ),
+        kind,
     ).count()
 
     status_labels = dict(STATUS.choices)
@@ -271,9 +310,23 @@ def build_report(start, end):
 
     product_rows = {}
     status_rows = {}
+    request_ids = request_order_ids()
+    kind_rows = {
+        key: {"label": label, "placed": 0, "valid": 0, "lost": 0, "qty": 0, "sales": ZERO, "advance": ZERO}
+        for key, label in (("website", "Website"), ("manual", "Manual"))
+    }
 
     for o in placed:
         f = order_figures(o)
+        kr = kind_rows["website" if is_website_order(o, request_ids) else "manual"]
+        kr["placed"] += 1
+        if o.status in NOT_SALES_STATUSES:
+            kr["lost"] += 1
+        else:
+            kr["valid"] += 1
+            kr["qty"] += f["qty"]
+            kr["sales"] += f["total"]
+            kr["advance"] += f["advance"]
         st = status_rows.setdefault(o.status, {
             "status": status_labels.get(o.status, o.status).replace("_", " ").title(),
             "count": 0, "amount": ZERO,
@@ -330,6 +383,8 @@ def build_report(start, end):
 
     # ---- Expense (Maintenance Cost) ----
     cost_qs = MaintenanceCost.objects.filter(date__gte=start, date__lte=end).order_by("date", "id")
+    if kind != "all":
+        cost_qs = cost_qs.none()
     labels = dict(MaintenanceCost.Category.choices)
     cat = {}
     expense_items = []
@@ -359,7 +414,18 @@ def build_report(start, end):
         r["profit"] = r["amount"] - r["cogs"]
 
     gross_profit = sums["total"] - sums["cogs"]
+    by_kind = []
+    if kind == "all":
+        by_kind = list(kind_rows.values())
+        by_kind.append({
+            "label": "Total",
+            **{k: sum(r[k] for r in kind_rows.values()) for k in ("placed", "valid", "lost", "qty", "sales", "advance")},
+        })
     return {
+        "kind": kind,
+        "kind_label": KIND_LABELS[kind],
+        "by_kind": by_kind,
+        "expense_excluded": kind != "all",
         "start": start,
         "end": end,
         "days": (end - start).days + 1,
@@ -476,6 +542,28 @@ def _add(box, fig):
     box["pcs"] += fig["qty"]
 
 
+def _tally_today(boxes, fig, st, is_today, is_sale, is_open_urgent, confirmed_today):
+    if is_today:
+        _add(boxes["received"], fig)
+        if st != STATUS.CANCELLED:
+            _add(boxes["orders"], fig)
+        if st == STATUS.NEW:
+            _add(boxes["new"], fig)
+        if st in UNCONFIRMED_STATUSES:
+            _add(boxes["pending"], fig)
+        if is_sale:
+            _add(boxes["sales"], fig)
+            _add(boxes["products"], fig)
+        if st == STATUS.CANCELLED:
+            _add(boxes["cancel"], fig)
+        if st == STATUS.FOLLOW_UP:
+            _add(boxes["followup"], fig)
+        if is_open_urgent:
+            _add(boxes["urgent"], fig)
+    if confirmed_today:
+        _add(boxes["confirmed"], fig)
+
+
 def _courier_bucket(order_status, shipment_status):
     """Which Courier Report card an order belongs to (None = not shown there)."""
     ship = (shipment_status or "").lower()
@@ -524,9 +612,12 @@ def dashboard_snapshot():
 
     options = list(DeliveryOption.objects.filter(is_active=True).order_by("id"))
 
-    t_keys = ("new", "orders", "received", "sales", "confirmed", "cancel", "followup", "urgent", "products")
-    a_keys = ("sales", "confirmed", "cancel", "followup", "urgent", "pending_products")
+    request_ids = request_order_ids()
+
+    t_keys = ("new", "orders", "received", "sales", "confirmed", "cancel", "followup", "urgent", "pending", "products")
+    a_keys = ("sales", "confirmed", "cancel", "followup", "urgent", "pending", "pending_products")
     today_r = {k: _box() for k in t_keys}
+    today_groups = {g: {k: _box() for k in t_keys} for g in ("website", "manual")}
     total_r = {k: _box() for k in a_keys}
     courier_r = {o.id: {c[0]: _box() for c in COURIER_CARDS} for o in options}
 
@@ -546,29 +637,18 @@ def dashboard_snapshot():
             _add(total_r["cancel"], fig)
         if st == STATUS.FOLLOW_UP:
             _add(total_r["followup"], fig)
+        if st in UNCONFIRMED_STATUSES:
+            _add(total_r["pending"], fig)
         if is_open_urgent:
             _add(total_r["urgent"], fig)
         if st in PENDING_STATUSES and o.id not in latest_shipment:
             _add(total_r["pending_products"], fig)
 
         # ---- Today
-        if is_today:
-            _add(today_r["received"], fig)
-            if st != STATUS.CANCELLED:
-                _add(today_r["orders"], fig)
-            if st == STATUS.NEW:
-                _add(today_r["new"], fig)
-            if is_sale:
-                _add(today_r["sales"], fig)
-                _add(today_r["products"], fig)
-            if st == STATUS.CANCELLED:
-                _add(today_r["cancel"], fig)
-            if st == STATUS.FOLLOW_UP:
-                _add(today_r["followup"], fig)
-            if is_open_urgent:
-                _add(today_r["urgent"], fig)
-        if o.id in confirmed_today_ids:
-            _add(today_r["confirmed"], fig)
+        confirmed_today = o.id in confirmed_today_ids
+        group = today_groups["website" if is_website_order(o, request_ids) else "manual"]
+        for boxes in (today_r, group):
+            _tally_today(boxes, fig, st, is_today, is_sale, is_open_urgent, confirmed_today)
 
         # ---- Courier
         ship = latest_shipment.get(o.id)
@@ -588,4 +668,4 @@ def dashboard_snapshot():
             ],
         })
 
-    return {"today": today_r, "total": total_r, "couriers": couriers}
+    return {"today": today_r, "today_groups": today_groups, "total": total_r, "couriers": couriers}

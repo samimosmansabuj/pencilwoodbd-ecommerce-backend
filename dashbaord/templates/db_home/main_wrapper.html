@@ -127,6 +127,13 @@
                         <div class="col pdf-when" data-for="year"><input type="number" class="form-control" name="year" min="2000" max="2100" value="{% now 'Y' %}"></div>
                     </div>
 
+                    <label class="form-label small mb-1">Order Type</label>
+                    <select class="form-select mb-3" name="kind">
+                        <option value="all">All Orders (with Website vs Manual breakdown)</option>
+                        <option value="website">Website only (Website + Landing Page)</option>
+                        <option value="manual">Manual only (Dashboard Orders + Order Requests)</option>
+                    </select>
+
                     <div class="d-flex flex-wrap gap-2 mb-2">
                         <button type="button" class="btn btn-sm btn-outline-primary" data-pdf-preset="marketing">Marketing</button>
                         <button type="button" class="btn btn-sm btn-outline-primary" data-pdf-preset="accounts">Accounts</button>
@@ -422,7 +429,7 @@
                     </div>
                     <div>
                         {% if total_order_amount is not None %}
-                            <h4 class="mb-0">৳{{ total_order_amount }}</h4>
+                            <h4 class="mb-0">৳{{ total_order_amount|floatformat:2 }}</h4>
                         {% else %}
                             <h6 class="mb-0">Not available for staff</h6>
                         {% endif %}
@@ -441,7 +448,7 @@
                             <span class="material-icons-outlined fs-5">visibility</span>
                         </div>
                     </div>
-                    <div role="button" hx-get="{% url 'visitor_list' %}" hx-target="#content-area" hx-push-url="true" title="Click to see the visitors">
+                    <div role="button" onclick="window.location.href='{% url 'visitor_list' %}'" title="Click to see the visitors">
                         <h4 class="mb-0">{{ total_visits }}</h4>
                         <p class="mb-3">Total Visits</p>
                         <div id="chart3"></div>
@@ -473,10 +480,14 @@
             {% include 'db_home/partial/report_card.html' with label="Today Confirmed" value=today_report.confirmed.amount unit="Taka" orders=today_report.confirmed.orders modal_url=today_products_url|add:"?type=confirm" modal_target="#todayOrderModal" modal_body="#todayOrderModalBody" %}
             {% include 'db_home/partial/report_card.html' with label="Today Cancel" value=today_report.cancel.amount unit="Taka" orders=today_report.cancel.orders modal_url=today_products_url|add:"?type=cancel" modal_target="#todayOrderModal" modal_body="#todayOrderModalBody" %}
             {% include 'db_home/partial/report_card.html' with label="Today Followup" value=today_report.followup.amount unit="Taka" orders=today_report.followup.orders url=order_list_url|add:"?status=follow_up&created_today=1" %}
+            {% include 'db_home/partial/report_card.html' with label="Today Pending" value=today_report.pending.amount unit="Taka" orders=today_report.pending.orders url=order_list_url|add:"?status=all&created_today=1&unconfirmed=1" %}
             {% include 'db_home/partial/report_card.html' with label="Today Urgent" tone="danger" value=today_report.urgent.amount unit="Taka" orders=today_report.urgent.orders url=order_list_url|add:"?status=all&urgent=1&created_today=1" %}
             {% include 'db_home/partial/report_card.html' with label="Today Sales products List" value=today_report.products.pcs unit="Pcs" orders=today_report.products.orders modal_url=today_products_url modal_target="#todayOrderModal" modal_body="#todayOrderModalBody" %}
         </div>
     </section>
+
+    {% include 'db_home/partial/today_group_report.html' with title="Today Report - Website (Website + Landing Page)" boxes=today_website %}
+    {% include 'db_home/partial/today_group_report.html' with title="Today Report - Manual (Dashboard Orders + Order Requests)" boxes=today_manual %}
 
     <!-- TOTAL REPORT -->
     <section class="dr-section" id="total-report">
@@ -491,6 +502,7 @@
             {% include 'db_home/partial/report_card.html' with label="Total Confirmed" value=total_report.confirmed.amount unit="Taka" orders=total_report.confirmed.orders url=order_list_url|add:"?status=confirmed" %}
             {% include 'db_home/partial/report_card.html' with label="Total Cancel" value=total_report.cancel.amount unit="Taka" orders=total_report.cancel.orders url=order_list_url|add:"?status=cancelled" %}
             {% include 'db_home/partial/report_card.html' with label="Total Followup" value=total_report.followup.amount unit="Taka" orders=total_report.followup.orders url=order_list_url|add:"?status=follow_up" %}
+            {% include 'db_home/partial/report_card.html' with label="Total Pending" value=total_report.pending.amount unit="Taka" orders=total_report.pending.orders url=order_list_url|add:"?status=all&unconfirmed=1" %}
             {% include 'db_home/partial/report_card.html' with label="Total Urgent" tone="danger" value=total_report.urgent.amount unit="Taka" orders=total_report.urgent.orders url=order_list_url|add:"?status=all&urgent=1" %}
             {% include 'db_home/partial/report_card.html' with label="Total Sales pending products List" value=total_report.pending_products.pcs unit="Pcs" orders=total_report.pending_products.orders modal_url=pending_products_url modal_target="#pendingProductsModal" modal_body="#pendingProductsModalBody" %}
         </div>

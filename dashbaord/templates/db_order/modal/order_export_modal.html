@@ -133,6 +133,29 @@
                         </select>
                     </div>
 
+                    <div class="mb-3">
+                        <label class="form-label fw-medium small">
+                            <i class="bi bi-columns-gap me-1 text-success"></i>
+                            Extra Columns
+                        </label>
+                        <div class="row g-1">
+                            {% for col in export_extra_columns %}
+                            <div class="col-6">
+                                <div class="form-check">
+                                    <input
+                                        class="form-check-input"
+                                        type="checkbox"
+                                        name="extra"
+                                        value="{{ col.key }}"
+                                        id="exportExtra_{{ col.key }}"
+                                        {% if col.in_default %}checked disabled{% endif %}>
+                                    <label class="form-check-label" for="exportExtra_{{ col.key }}">{{ col.label }}</label>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
                     <!-- Info note -->
                     <div class="alert alert-info py-2 px-3 small mb-0">
                         <i class="bi bi-info-circle me-1"></i>

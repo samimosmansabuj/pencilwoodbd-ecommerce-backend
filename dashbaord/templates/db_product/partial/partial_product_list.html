@@ -1,9 +1,24 @@
 {% load static %}
 {% if request.htmx %}{% include 'messages_block.html' %}{% endif %}
 
+<ul class="nav nav-tabs mb-4">
+    {% for key, label, count in channel_tabs %}
+    <li class="nav-item">
+        <a class="nav-link {% if current_channel == key %}active{% endif %}"
+           href="{% url 'product_list' %}?channel={{ key }}&status={{ current_status }}&q={{ current_search|urlencode }}&category={{ current_category }}&per_page={{ current_per_page }}"
+           hx-get="{% url 'product_list' %}?channel={{ key }}&status={{ current_status }}&q={{ current_search|urlencode }}&category={{ current_category }}&per_page={{ current_per_page }}"
+           hx-target="#product-table-wrapper"
+           hx-swap="innerHTML"
+           hx-push-url="true">
+            {{ label }} <span class="text-secondary">({{ count }})</span>
+        </a>
+    </li>
+    {% endfor %}
+</ul>
+
 <div class="product-count d-flex align-items-center gap-3 gap-lg-4 mb-4 fw-medium flex-wrap font-text1">
     <a href="javascript:;"
-       hx-get="{% url 'product_list' %}?status=all&q={{ current_search }}&category={{ current_category }}&per_page={{ current_per_page }}"
+       hx-get="{% url 'product_list' %}?channel={{ current_channel }}&status=all&q={{ current_search }}&category={{ current_category }}&per_page={{ current_per_page }}"
        hx-target="#product-table-wrapper"
        hx-swap="innerHTML"
        hx-push-url="true">
@@ -11,7 +26,7 @@
         <span class="text-secondary">({{ product_counts.all }})</span>
     </a>
     <a href="javascript:;"
-       hx-get="{% url 'product_list' %}?status=published&q={{ current_search }}&category={{ current_category }}&per_page={{ current_per_page }}"
+       hx-get="{% url 'product_list' %}?channel={{ current_channel }}&status=published&q={{ current_search }}&category={{ current_category }}&per_page={{ current_per_page }}"
        hx-target="#product-table-wrapper"
        hx-swap="innerHTML"
        hx-push-url="true">
@@ -19,7 +34,7 @@
         <span class="text-secondary">({{ product_counts.published }})</span>
     </a>
     <a href="javascript:;"
-       hx-get="{% url 'product_list' %}?status=draft&q={{ current_search }}&category={{ current_category }}&per_page={{ current_per_page }}"
+       hx-get="{% url 'product_list' %}?channel={{ current_channel }}&status=draft&q={{ current_search }}&category={{ current_category }}&per_page={{ current_per_page }}"
        hx-target="#product-table-wrapper"
        hx-swap="innerHTML"
        hx-push-url="true">
@@ -27,7 +42,7 @@
         <span class="text-secondary">({{ product_counts.draft }})</span>
     </a>
     <a href="javascript:;"
-       hx-get="{% url 'product_list' %}?status=discount&q={{ current_search }}&category={{ current_category }}&per_page={{ current_per_page }}"
+       hx-get="{% url 'product_list' %}?channel={{ current_channel }}&status=discount&q={{ current_search }}&category={{ current_category }}&per_page={{ current_per_page }}"
        hx-target="#product-table-wrapper"
        hx-swap="innerHTML"
        hx-push-url="true">
@@ -50,7 +65,7 @@
                 hx-target="#product-table-wrapper"
                 hx-swap="innerHTML"
                 hx-include="#category-select"
-                hx-vals='{"status": "{{ current_status }}", "per_page": "{{ current_per_page }}"}'
+                hx-vals='{"channel": "{{ current_channel }}", "status": "{{ current_status }}", "per_page": "{{ current_per_page }}"}'
                 hx-push-url="true">
             <span class="material-icons-outlined position-absolute ms-3 translate-middle-y start-0 top-50 fs-5">search</span>
         </div>
@@ -67,7 +82,7 @@
                 hx-target="#product-table-wrapper"
                 hx-swap="innerHTML"
                 hx-include="[name='q']"
-                hx-vals='{"status": "{{ current_status }}", "per_page": "{{ current_per_page }}"}'
+                hx-vals='{"channel": "{{ current_channel }}", "status": "{{ current_status }}", "per_page": "{{ current_per_page }}"}'
                 hx-push-url="true">
                 <option value="">All Categories</option>
                 {% for cat in categories %}
@@ -133,6 +148,17 @@
 
 <!--end row-->
 
+<form method="post" action="{% url 'product_set_channel' %}" id="bulk-channel-form" class="d-flex align-items-center gap-2 mt-3">
+    {% csrf_token %}
+    <select name="channel" class="form-select w-auto" required>
+        <option value="">Set channel…</option>
+        <option value="retail">Retail</option>
+        <option value="wholesale">Wholesale</option>
+        <option value="both">Both</option>
+    </select>
+    <button type="submit" class="btn btn-outline-primary px-4">Apply to selected</button>
+</form>
+
 <div class="card mt-4">
     <div class="card-body">
         <div class="product-table">
@@ -140,7 +166,7 @@
                 <table class="table align-middle">
                     <thead class="table-light">
                         <tr>
-                            <th><input class="form-check-input" type="checkbox"></th>
+                            <th><input class="form-check-input" type="checkbox" onclick="this.closest('table').querySelectorAll('input[name=ids]').forEach(box => box.checked = this.checked)"></th>
                             <th>Product ID</th>
                             <th>Product Name</th>
                             <th>Cost</th>
@@ -153,7 +179,7 @@
                     <tbody>
                         {% for product in products %}
                         <tr>
-                            <td><input class="form-check-input" type="checkbox"></td>
+                            <td><input class="form-check-input" type="checkbox" name="ids" value="{{ product.id }}" form="bulk-channel-form"></td>
                             <td>
                                 <a href="{% url 'product_update' product.id %}"
                                    hx-get="{% url 'product_update' product.id %}"
@@ -173,6 +199,7 @@
                                         <a href="javascript:;" class="product-title">
                                             {{ product.name|truncatechars:30 }}
                                         </a>
+                                        <span class="badge ms-1 {% if product.channel_label == 'Retail' %}bg-secondary{% elif product.channel_label == 'Wholesale' %}bg-warning text-dark{% else %}bg-info text-dark{% endif %}">{{ product.channel_label }}</span>
                                         <p class="mb-0 product-category">
                                             Category: {{ product.category_path|default:"—" }}
                                         </p>
@@ -229,7 +256,7 @@ style="z-index: 1050; margin: auto 22px 45px 0px !important; padding: 0px !impor
             <ul class="pagination" style="margin: auto;">
                 <li class="page-item {% if not products.has_previous %}disabled{% endif %}">
                     <a class="page-link"
-                       hx-get="{% url 'product_list' %}{% if products.has_previous %}?page={{ products.previous_page_number }}&status={{ current_status }}&q={{ current_search }}&category={{ current_category }}&per_page={{ current_per_page }}{% endif %}"
+                       hx-get="{% url 'product_list' %}{% if products.has_previous %}?page={{ products.previous_page_number }}&channel={{ current_channel }}&status={{ current_status }}&q={{ current_search|urlencode }}&category={{ current_category }}&per_page={{ current_per_page }}{% endif %}"
                        hx-target="#product-table-wrapper"
                        hx-swap="innerHTML"
                        hx-push-url="true">
@@ -241,7 +268,7 @@ style="z-index: 1050; margin: auto 22px 45px 0px !important; padding: 0px !impor
                     {% if num >= products.number|add:-2 and num <= products.number|add:2 %}
                         <li class="page-item {% if products.number == num %}active{% endif %}">
                             <a class="page-link"
-                               hx-get="{% url 'product_list' %}?page={{ num }}&status={{ current_status }}&q={{ current_search }}&category={{ current_category }}&per_page={{ current_per_page }}"
+                               hx-get="{% url 'product_list' %}?page={{ num }}&channel={{ current_channel }}&status={{ current_status }}&q={{ current_search }}&category={{ current_category }}&per_page={{ current_per_page }}"
                                hx-target="#product-table-wrapper"
                                hx-swap="innerHTML"
                                hx-push-url="true">
@@ -253,7 +280,7 @@ style="z-index: 1050; margin: auto 22px 45px 0px !important; padding: 0px !impor
 
                 <li class="page-item {% if not products.has_next %}disabled{% endif %}">
                     <a class="page-link"
-                       hx-get="{% url 'product_list' %}{% if products.has_next %}?page={{ products.next_page_number }}&status={{ current_status }}&q={{ current_search }}&category={{ current_category }}&per_page={{ current_per_page }}{% endif %}"
+                       hx-get="{% url 'product_list' %}{% if products.has_next %}?page={{ products.next_page_number }}&channel={{ current_channel }}&status={{ current_status }}&q={{ current_search|urlencode }}&category={{ current_category }}&per_page={{ current_per_page }}{% endif %}"
                        hx-target="#product-table-wrapper"
                        hx-swap="innerHTML"
                        hx-push-url="true">
@@ -266,7 +293,7 @@ style="z-index: 1050; margin: auto 22px 45px 0px !important; padding: 0px !impor
 
     <div class="col-auto">
         <select class="form-select"
-                hx-get="{% url 'product_list' %}?status={{ current_status }}&q={{ current_search }}&category={{ current_category }}"
+                hx-get="{% url 'product_list' %}?channel={{ current_channel }}&status={{ current_status }}&q={{ current_search|urlencode }}&category={{ current_category }}"
                 hx-trigger="change"
                 hx-target="#product-table-wrapper"
                 hx-swap="innerHTML"

@@ -30,6 +30,23 @@ from campaigns.order_display import short_detail_campaign
 
 class OrderExportCSVView(LoginRequiredMixin, View):
     _BLANK_ORDER_FIELDS = 26
+
+    EXTRA_COLUMNS = (
+        ("no", "No."),
+        ("product_name", "Product Name"),
+        ("variant", "Variant"),
+        ("customer_name", "Customer Name"),
+        ("address", "Address"),
+    )
+    ITEM_COLUMNS = ("product_name", "variant")
+
+    @classmethod
+    def extra_column_options(cls):
+        default_headers = cls().get_header_list()
+        return [
+            {"key": key, "label": label, "in_default": label in default_headers}
+            for key, label in cls.EXTRA_COLUMNS
+        ]
     
     def get_payment_col(self):
         # "Total Sale (Order Total Cost)",  # 17  ← what the customer pays
@@ -208,7 +225,12 @@ class OrderExportCSVView(LoginRequiredMixin, View):
         writer = csv.writer(response)
 
         # ── 4. Header ──────────────────────────────────────────────────────
-        header_list = self.get_header_list()
+        requested = request.GET.getlist("extra")
+        extra_options = [o for o in self.extra_column_options() if o["key"] in requested and not o["in_default"]]
+        extra_keys = [o["key"] for o in extra_options]
+        item_level = any(key in self.ITEM_COLUMNS for key in extra_keys)
+
+        header_list = self.get_header_list() + [o["label"] for o in extra_options]
         writer.writerow(header_list)
 
         # ── 5. Data rows ───────────────────────────────────────────────────
@@ -324,7 +346,27 @@ class OrderExportCSVView(LoginRequiredMixin, View):
             #         "", "", "", "", 0, 0, 0, 0, 0, "No",
             #         # courier, tracking_no, shipment_status,
             #     ])
-            writer.writerow(order_cells)
+            if not extra_keys:
+                writer.writerow(order_cells)
+                continue
+
+            order_values = {
+                "no": row_no,
+                "customer_name": cust_name,
+                "address": order.shipping_address or "",
+            }
+            if not item_level:
+                writer.writerow(order_cells + [order_values[key] for key in extra_keys])
+                continue
+
+            repeated_cells = order_cells[:-len(self.get_payment_col())] + [""] * len(self.get_payment_col())
+            for idx, item in enumerate(items or [None]):
+                item_values = {
+                    "product_name": item.display_name if item else "",
+                    "variant": (item.variant_label or "") if item else "",
+                }
+                values = {**order_values, **item_values}
+                writer.writerow((order_cells if idx == 0 else repeated_cells) + [values[key] for key in extra_keys])
 
         return response
 

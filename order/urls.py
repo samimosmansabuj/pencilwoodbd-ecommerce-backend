@@ -17,7 +17,7 @@ from .api_views import (
 from .webhook_views import SteadfastWebhookAPIView
 from .views import (
     OrderRequestDeleteView,
-    AddOrderView, OrderView, OrderDetailView, OrderUpdateView, OrderDeleteView,
+    AddOrderView, OrderView, OrderDetailView, OrderStaffNoteView, OrderUpdateView, OrderDeleteView,
     OrderDeliveryOptionSubmitView, OrderInvoiceView, OrderBillView, update_order, OrderStatusUpdateView,
     OrderBulkActionView,
     OrderDefaultAssigneeView,
@@ -52,6 +52,7 @@ urlpatterns = [
     path("orders/add/", AddOrderView.as_view(), name="add_order"),
     path('order-list/', OrderView.as_view(), name='order_list'),
     path('order-detail/<int:id>/', OrderDetailView.as_view(), name='order_detail'),
+    path('order-detail/<int:id>/staff-note/', OrderStaffNoteView.as_view(), name='order_staff_note'),
     path('order-detail/<int:pk>/update/', OrderUpdateView.as_view(), name='order_update_full'),
     path('orders/delete/<int:pk>/', OrderDeleteView.as_view(), name='order_delete'),
     path('orders/<int:id>/invoice/', OrderInvoiceView.as_view(), name='order_invoice'),

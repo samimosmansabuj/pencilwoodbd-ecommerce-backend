@@ -105,6 +105,7 @@ def auto_campaign_map(product_ids, surface, now=None):
         .filter(
             campaign__in=campaigns, product_id__in=ids, is_active=True,
             product__status=CATEGORY_PRODUCT_STATUS.ACTIVE, product__is_gift_only=False,
+            product__is_retail=True,
         )
         .select_related("campaign", "product")
         .prefetch_related("variant_discounts")
