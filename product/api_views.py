@@ -18,6 +18,7 @@ from django.db.models import Prefetch
 from django.db.models import Prefetch, Case, When
 from authentication.utils import normalize_bd_phone
 
+import json
 import random
 import re
 import requests
@@ -31,6 +32,7 @@ from django.http import JsonResponse
 from pencilwoodbd.extra_module import safe_error_message
 from pencilwoodbd.throttles import OTPSendRateThrottle, OTPVerifyRateThrottle
 from tracking.otp_log import log_otp_sent, record_otp_input
+from .channels import RETAIL, WHOLESALE, channel_q, minimum_message, normalize_channel, request_channel, unavailable_message
 
 
 class CategoryAPIViews(views.APIView):
@@ -75,6 +77,7 @@ def home_slider_api(request):
     sliders = (
         HomeSlider.objects
         .filter(is_active=True)
+        .exclude(product__is_retail=False)
         .select_related("product")
         .order_by("-id")[:5]
     )
@@ -107,6 +110,7 @@ def showcase_media_api(request):
     items = (
         ShowcaseMedia.objects
         .filter(is_active=True)
+        .exclude(product_video__product__is_retail=False)
         .select_related('product_video', 'product_video__product')
         .order_by('sort_order', '-id')
     )
@@ -419,6 +423,7 @@ def _products_for_category(category, limit, request):
             category_id__in=category_ids,
             status=CATEGORY_PRODUCT_STATUS.ACTIVE,
             is_gift_only=False,
+            is_retail=True,
         )
         .select_related("category")
         .order_by("-id")[:limit]
@@ -454,9 +459,32 @@ def _theme_on():
     from .models import ProductColorThemeSetting
     return ProductColorThemeSetting.is_enabled()
 
-def _listing_cards(items, campaign_rows):
+def _listing_cards(items, campaign_rows, channel=RETAIL):
     on = _theme_on()
-    return [_listing_card(p, campaign_rows, on) for p in items]
+    cards = [_listing_card(p, campaign_rows, on) for p in items]
+    if channel == WHOLESALE:
+        for card, p in zip(cards, items):
+            card.update(price=p.wholesale_price, discount_price=0, wholesale=_wholesale_payload(p))
+    return cards
+
+def _wholesale_payload(p):
+    return {
+        "min_quantity": p.wholesale_min_quantity,
+        "extra_charge": p.wholesale_extra_charge,
+        "lowest_price": p.wholesale_lowest_price,
+        "slabs": p.wholesale_slabs,
+    }
+
+def _listing_campaign_rows(products, channel):
+    return {} if channel == WHOLESALE else _campaign_rows(products)
+
+def _prune_categories(nodes, category_ids):
+    kept = []
+    for node in nodes:
+        node["children"] = _prune_categories(node["children"], category_ids)
+        if node["children"] or node["id"] in category_ids:
+            kept.append(node)
+    return kept
 
 def _campaign_rows(products):
     from campaigns.context import listing_campaign_fields
@@ -532,25 +560,37 @@ class CategoryListAPIView(APIView):
 
     def get(self, request):
         parent = request.query_params.get("parent")
+        channel = request_channel(request)
+
+        def payload(qs):
+            nodes = [_serialize_category_node(c, request) for c in qs]
+            if channel == WHOLESALE:
+                nodes = _prune_categories(nodes, set(
+                    Product.objects.filter(status=CATEGORY_PRODUCT_STATUS.ACTIVE, is_gift_only=False)
+                    .in_channel(channel).values_list("category_id", flat=True)
+                ))
+            return nodes
 
         if parent:
             qs = Category.objects.filter(status=CATEGORY_PRODUCT_STATUS.ACTIVE, parent_id=parent).order_by("sort_order", "name")
             return Response({
                 "status": True,
-                "data": [_serialize_category_node(c, request) for c in qs],
+                "data": payload(qs),
             })
 
         qs = Category.objects.filter(status=CATEGORY_PRODUCT_STATUS.ACTIVE, parent__isnull=True).order_by("sort_order", "name")
         return Response({
             "status": True,
-            "data": [_serialize_category_node(c, request) for c in qs],
+            "data": payload(qs),
         })
 
 class ProductListAPIView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        qs = Product.objects.filter(
+        channel = request_channel(request)
+        price_field = "wholesale_price" if channel == WHOLESALE else "price"
+        qs = Product.objects.in_channel(channel).filter(
             status=CATEGORY_PRODUCT_STATUS.ACTIVE,
             is_gift_only=False,
         ).select_related("category").prefetch_related("images", "variants").order_by("-id")
@@ -577,18 +617,18 @@ class ProductListAPIView(APIView):
             )
 
         if min_price:
-            qs = qs.filter(price__gte=min_price)
+            qs = qs.filter(**{f"{price_field}__gte": min_price})
 
         if max_price:
-            qs = qs.filter(price__lte=max_price)
+            qs = qs.filter(**{f"{price_field}__lte": max_price})
 
         # SORTING
         sort = request.query_params.get("sort")
 
         if sort == "price_low":
-            qs = qs.order_by("price")
+            qs = qs.order_by(price_field)
         elif sort == "price_high":
-            qs = qs.order_by("-price")
+            qs = qs.order_by(f"-{price_field}")
         elif sort == "newest":
             qs = qs.order_by("-created_at")
         elif sort == "last_update":
@@ -600,11 +640,11 @@ class ProductListAPIView(APIView):
         paginator = ProductPagination()
         page = paginator.paginate_queryset(qs, request)
 
-        campaign_rows = _campaign_rows(page)
+        campaign_rows = _listing_campaign_rows(page, channel)
 
         return paginator.get_paginated_response({
             "status": True,
-            "data": _listing_cards(page, campaign_rows)
+            "data": _listing_cards(page, campaign_rows, channel)
         })
 
 
@@ -615,8 +655,9 @@ class RelatedProductsAPIView(APIView):
     STOP_WORDS = {"with", "for", "and", "the", "from", "set", "pcs", "pack"}
 
     def get(self, request, slug):
+        channel = request_channel(request)
         current = get_object_or_404(
-            Product.objects.select_related("category").prefetch_related("tags"),
+            Product.objects.in_channel(channel).select_related("category").prefetch_related("tags"),
             slug=slug,
             status=CATEGORY_PRODUCT_STATUS.ACTIVE,
             is_gift_only=False,
@@ -629,7 +670,8 @@ class RelatedProductsAPIView(APIView):
         limit = max(1, min(limit, self.MAX_LIMIT))
 
         base = (
-            Product.objects.filter(status=CATEGORY_PRODUCT_STATUS.ACTIVE, is_gift_only=False)
+            Product.objects.in_channel(channel)
+            .filter(status=CATEGORY_PRODUCT_STATUS.ACTIVE, is_gift_only=False)
             .exclude(id=current.id)
             .select_related("category")
             .prefetch_related("images", "variants")
@@ -674,10 +716,10 @@ class RelatedProductsAPIView(APIView):
         if len(picked) < limit:
             take(base.order_by("-id")[:limit * 2])
 
-        campaign_rows = _campaign_rows(picked)
+        campaign_rows = _listing_campaign_rows(picked, channel)
         return Response({
             "status": True,
-            "data": _listing_cards(picked, campaign_rows),
+            "data": _listing_cards(picked, campaign_rows, channel),
         })
 
 
@@ -698,7 +740,8 @@ class ProductSearchSuggestAPIView(APIView):
         limit = max(1, min(limit, self.MAX_LIMIT))
 
         qs = (
-            Product.objects.filter(
+            Product.objects.in_channel(request_channel(request))
+            .filter(
                 status=CATEGORY_PRODUCT_STATUS.ACTIVE,
                 is_gift_only=False,
             )
@@ -732,7 +775,8 @@ class ProductDetailAPIView(APIView):
 
     def get(self, request, slug):
         try:
-            p = Product.objects.prefetch_related(
+            channel = request_channel(request)
+            p = Product.objects.in_channel(channel).prefetch_related(
                 "images",
                 "variants",
                 "variants__images",
@@ -860,9 +904,17 @@ class ProductDetailAPIView(APIView):
                 }
             }
 
+            if channel == WHOLESALE:
+                data = payload["data"]
+                data.update(price=p.wholesale_price, discount_price=0, wholesale=_wholesale_payload(p))
+                for row in data["variants"]:
+                    row.update(price=p.wholesale_price, discount_price=0)
+
             # Campaign context (optional). Without ?campaign=<slug> the response above is returned untouched.
             campaign_slug = request.query_params.get("campaign")
-            if campaign_slug:
+            if channel == WHOLESALE:
+                pass
+            elif campaign_slug:
                 from campaigns.context import apply_campaign_to_product_payload
                 apply_campaign_to_product_payload(request, p, payload["data"], campaign_slug, request.query_params.get("surface"))
             else:
@@ -879,6 +931,42 @@ class ProductDetailAPIView(APIView):
    
 #-------------Cart-------------
 
+def _wholesale_line(product, cart_items, channel):
+    if channel != WHOLESALE:
+        return {}
+    total = sum(ci.quantity for ci in cart_items if ci.product_id == product.id)
+    return {
+        "min_quantity": 1 if product.has_variants or product.wholesale_extra_charge else product.wholesale_min_quantity,
+        "wholesale_note": minimum_message(product) if product.wholesale_unit_price(total) is None else "",
+    }
+
+
+def _price_guest_wholesale(data, products, raw_lines):
+    try:
+        lines = json.loads(raw_lines or "[]")
+    except ValueError:
+        lines = []
+    totals = {}
+    for line in lines if isinstance(lines, list) else []:
+        try:
+            key = int(line["product_id"])
+            totals[key] = totals.get(key, 0) + int(line["quantity"])
+        except (KeyError, TypeError, ValueError):
+            continue
+    by_id = {p.id: p for p in products}
+    for row in data:
+        product = by_id[row["id"]]
+        total = totals.get(product.id) or product.wholesale_min_quantity
+        unit = product.wholesale_unit_price(total)
+        row.update(
+            price=unit if unit is not None else product.wholesale_price, discount_price=0,
+            min_quantity=1 if product.has_variants or product.wholesale_extra_charge else product.wholesale_min_quantity,
+            wholesale_note=minimum_message(product) if unit is None else "",
+        )
+        for variant in row["variants"]:
+            variant.update(price=row["price"], discount_price=0)
+
+
 class AddToCartAPIView(APIView):
     permission_classes = [AllowAny]
 
@@ -890,6 +978,7 @@ class AddToCartAPIView(APIView):
                 product_id = request.data.get("product_id")
                 variant_id = request.data.get("variant_id")
                 quantity = int(request.data.get("quantity", 1))
+                channel = request_channel(request)
 
                 product = Product.objects.filter(
                     id=product_id, status=CATEGORY_PRODUCT_STATUS.ACTIVE
@@ -898,6 +987,17 @@ class AddToCartAPIView(APIView):
                     return Response({"status": False, "message": "Product not available"}, status=404)
                 if product.is_gift_only:
                     return Response({"status": False, "message": "This item is a gift and cannot be bought on its own"}, status=400)
+                if not product.sells_in(channel):
+                    return Response({"status": False, "message": unavailable_message(product, channel)}, status=400)
+                if channel == WHOLESALE:
+                    if quantity < 1:
+                        return Response({"status": False, "message": "Enter a valid quantity"}, status=400)
+                    if not product.has_variants:
+                        in_cart = sum(AddToCart.objects.filter(
+                            customer=customer, product=product, channel=channel
+                        ).values_list("quantity", flat=True)) if customer else 0
+                        if product.wholesale_unit_price(quantity + in_cart) is None:
+                            return Response({"status": False, "message": minimum_message(product)}, status=400)
                 is_customized = resolve_is_customized(product, request.data.get("is_customized"))
                 customization_note = clean_customization_note(product, request.data.get("customization_note"), is_customized)
                 variant = None
@@ -917,7 +1017,7 @@ class AddToCartAPIView(APIView):
                 
                 campaign = None
                 campaign_slug = str(request.data.get("campaign") or "").strip() or None
-                if campaign_slug:
+                if campaign_slug and channel == RETAIL:
                     from campaigns.checkout import resolve_lines, reason_message
                     already = 0
                     if customer:
@@ -939,7 +1039,7 @@ class AddToCartAPIView(APIView):
                 if customer:
                     cart_item = AddToCart.objects.filter(
                         customer=customer, product=product, variant=variant,
-                        is_customized=is_customized, campaign=campaign,
+                        is_customized=is_customized, campaign=campaign, channel=channel,
                     ).first()
                     if cart_item:
                         cart_item.quantity += quantity
@@ -950,9 +1050,12 @@ class AddToCartAPIView(APIView):
                         cart_item = AddToCart.objects.create(
                             customer=customer, product=product, variant=variant,
                             is_customized=is_customized, customization_note=customization_note,
-                            quantity=quantity, campaign=campaign,
+                            quantity=quantity, campaign=campaign, channel=channel,
                         )
-                    return Response({"status": True, "message": "Added to cart", "cart_id": cart_item.id})
+                    return Response({
+                        "status": True, "message": "Added to cart", "cart_id": cart_item.id,
+                        "other_cart_count": AddToCart.objects.filter(customer=customer).exclude(channel=channel).count(),
+                    })
                 else:
                     return Response({"status": True, "message": "Added to cart", "guest": True})
 
@@ -969,9 +1072,10 @@ class CartListAPIView(APIView):
             return Response({"status": True, "data": [], "cart_total": 0})
 
         customer = request.user.customer_profile
-        cart_items = AddToCart.objects.filter(customer=customer).select_related(
-            "product", "variant", "campaign"
-        ).prefetch_related("product__variants__images")
+        channel = request_channel(request)
+        cart_items = AddToCart.objects.filter(
+            channel_q(channel, "product__"), customer=customer, channel=channel
+        ).select_related("product", "variant", "campaign").prefetch_related("product__variants__images")
 
         # Campaign lines are re-priced by the server on every read and flagged when they no longer apply (SPEC 6).
         from campaigns.checkout import resolve_lines, line_pricing_payload
@@ -981,14 +1085,15 @@ class CartListAPIView(APIView):
                 {"product": ci.product, "variant": ci.variant, "quantity": ci.quantity, "line_id": ci.id,
                  "campaign_slug": ci.campaign.slug if ci.campaign_id else None, "is_customized": ci.is_customized}
                 for ci in cart_items
-            ])
+            ], channel=channel)
         }
 
         data, total = [], Decimal("0")
         for item in cart_items:
             line_result = resolved[item.id]
-            line_total = line_result.line_total if line_result.applies else item.total_price
-            line_price = line_result.regular_unit_price if line_result.applies else item.price
+            server_priced = line_result.applies or channel == WHOLESALE
+            line_total = line_result.line_total if server_priced else item.total_price
+            line_price = line_result.regular_unit_price if server_priced else item.price
             data.append({
                 "id": item.id,
                 "product_id": item.product.id,
@@ -1003,6 +1108,7 @@ class CartListAPIView(APIView):
                 "is_customized": item.is_customized,
                 "customization_price": item.customization_price,
                 "customization_mode": item.product.customization_mode,
+                **_wholesale_line(item.product, cart_items, channel),
                 **line_pricing_payload(line_result),
             })
             total += line_total
@@ -1020,6 +1126,13 @@ class UpdateCartAPIView(APIView):
             customer = request.user.customer_profile
             quantity = int(request.data.get("quantity"))
             cart_item = AddToCart.objects.select_related("campaign").get(id=cart_id, customer=customer)
+            if cart_item.channel == WHOLESALE:
+                product = cart_item.product
+                others = sum(AddToCart.objects.filter(
+                    customer=customer, product=product, channel=WHOLESALE
+                ).exclude(id=cart_item.id).values_list("quantity", flat=True))
+                if quantity < 1 or (not product.has_variants and product.wholesale_unit_price(quantity + others) is None):
+                    return Response({"status": False, "message": minimum_message(product)}, status=400)
             if cart_item.campaign_id and quantity > cart_item.quantity:
                 from campaigns.checkout import resolve_lines, reason_message, REASON_QUANTITY_EXCEEDS, REASON_STOCK_EXHAUSTED
                 others = sum(AddToCart.objects.filter(
@@ -1068,6 +1181,9 @@ class AddToWishlistAPIView(APIView):
             product_id = request.data.get("product_id")
             variant_id = request.data.get("variant_id")
             product = get_object_or_404(Product, id=product_id)
+            channel = request_channel(request)
+            if not product.sells_in(channel):
+                return Response({"status": False, "message": unavailable_message(product, channel)}, status=400)
             variant = ProductVariant.objects.filter(id=variant_id, product=product).first() if variant_id else None
             obj, created = Wishlist.objects.get_or_create(customer=customer, product=product, variant=variant)
             if not created:
@@ -1085,7 +1201,8 @@ class WishlistAPIView(APIView):
             return Response({"status": True, "data": []})
         try:
             customer = request.user.customer_profile
-            items = Wishlist.objects.filter(customer=customer).select_related("product", "variant").prefetch_related("product__variants__images")
+            channel = request_channel(request)
+            items = Wishlist.objects.filter(channel_q(channel, "product__"), customer=customer).select_related("product", "variant").prefetch_related("product__variants__images")
             data = [{
                 "id": item.id, "product_id": item.product.id, "variant_id": item.variant.id if item.variant else None,
                 "slug": item.product.slug, "name": item.product.name,
@@ -1094,6 +1211,9 @@ class WishlistAPIView(APIView):
                 "image": item.product.variant_image_url(item.variant),
                 "attributes": item.variant.attributes if item.variant else None,
             } for item in items]
+            if channel == WHOLESALE:
+                for row, item in zip(data, items):
+                    row.update(price=item.product.wholesale_price, discount_price=0)
             return Response({"status": True, "data": data})
         except Exception as e:
             return Response({"status": False, "message": safe_error_message(e)}, status=500)
@@ -1125,7 +1245,8 @@ class GuestCartRefreshAPIView(APIView):
         if not ids:
             return Response({"status": True, "data": []})
 
-        products = Product.objects.filter(
+        channel = request_channel(request)
+        products = Product.objects.in_channel(channel).filter(
             id__in=ids, status=CATEGORY_PRODUCT_STATUS.ACTIVE, is_gift_only=False
         ).prefetch_related("variants", "variants__images")
 
@@ -1163,12 +1284,15 @@ class GuestCartRefreshAPIView(APIView):
                 ] if p.has_variants else [],
             })
 
+        if channel == WHOLESALE:
+            _price_guest_wholesale(data, products, request.query_params.get("lines"))
+
         response = {"status": True, "data": data}
 
         # Optional: ?campaign_lines=[{"product_id":1,"campaign":"black-friday"}] -> the server's current campaign
         # state of those guest lines (SPEC 6: flags lines whose campaign is no longer valid).
         raw_lines = request.query_params.get("campaign_lines")
-        if raw_lines:
+        if raw_lines and channel == RETAIL:
             import json as _json
             from campaigns.checkout import resolve_lines
             from campaigns.pricing import build_campaign_pricing
@@ -1213,9 +1337,10 @@ class MergeGuestCartWishlistAPIView(APIView):
                 product_id = item.get("product_id")
                 variant_id = item.get("variant_id")
                 quantity = int(item.get("quantity", 1))
+                channel = normalize_channel(item.get("channel") or request_channel(request))
 
                 try:
-                    product = Product.objects.get(id=product_id, status=CATEGORY_PRODUCT_STATUS.ACTIVE, is_gift_only=False)
+                    product = Product.objects.in_channel(channel).get(id=product_id, status=CATEGORY_PRODUCT_STATUS.ACTIVE, is_gift_only=False)
                 except Product.DoesNotExist:
                     skipped_cart += 1
                     continue
@@ -1242,7 +1367,7 @@ class MergeGuestCartWishlistAPIView(APIView):
                 # Keep the campaign reference as long as the campaign exists: the cart read flags it if it no longer
                 # applies, so the price is never changed silently here.
                 merge_campaign = None
-                merge_slug = str(item.get("campaign") or "").strip()
+                merge_slug = str(item.get("campaign") or "").strip() if channel == RETAIL else ""
                 if merge_slug:
                     from campaigns.models import Campaign
                     merge_campaign = Campaign.objects.filter(slug=merge_slug).first()
@@ -1251,7 +1376,7 @@ class MergeGuestCartWishlistAPIView(APIView):
                         continue
                 cart_item = AddToCart.objects.filter(
                     customer=customer, product=product, variant=variant,
-                    is_customized=is_customized, campaign=merge_campaign,
+                    is_customized=is_customized, campaign=merge_campaign, channel=channel,
                 ).first()
                 if cart_item:
                     new_qty = cart_item.quantity + quantity
@@ -1263,7 +1388,7 @@ class MergeGuestCartWishlistAPIView(APIView):
                     AddToCart.objects.create(
                         customer=customer, product=product, variant=variant,
                         is_customized=is_customized, customization_note=customization_note,
-                        quantity=min(quantity, available_stock), campaign=merge_campaign,
+                        quantity=min(quantity, available_stock), campaign=merge_campaign, channel=channel,
                     )
 
                 merged_cart += 1
@@ -1272,8 +1397,9 @@ class MergeGuestCartWishlistAPIView(APIView):
                 product_id = item.get("product_id")
                 variant_id = item.get("variant_id")
 
+                channel = normalize_channel(item.get("channel") or request_channel(request))
                 try:
-                    product = Product.objects.get(id=product_id, status=CATEGORY_PRODUCT_STATUS.ACTIVE)
+                    product = Product.objects.in_channel(channel).get(id=product_id, status=CATEGORY_PRODUCT_STATUS.ACTIVE)
                 except Product.DoesNotExist:
                     continue
 

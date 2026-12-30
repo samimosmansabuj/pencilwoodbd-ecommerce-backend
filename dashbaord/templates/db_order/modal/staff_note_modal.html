@@ -1,0 +1,78 @@
+<div class="modal fade" id="staffNoteModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" id="staffNoteForm">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h5 class="modal-title">Staff Note <span class="small text-secondary" id="staffNoteOrder"></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <textarea class="form-control" name="staff_note" rows="5" aria-label="Staff Note"></textarea>
+                <div class="text-danger small mt-2 d-none" id="staffNoteError">Could not save. Try again.</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary px-4">Save</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    (function () {
+        var modalEl = document.getElementById("staffNoteModal");
+        var form = document.getElementById("staffNoteForm");
+        var field = form.elements.staff_note;
+        var error = document.getElementById("staffNoteError");
+        var current = null;
+
+        function apply(url, note) {
+            document.querySelectorAll('.staff-note-btn[data-url="' + url + '"]').forEach(function (button) {
+                button.dataset.note = note;
+                var icon = button.querySelector("i");
+                icon.classList.toggle("bi-sticky-fill", !!note);
+                icon.classList.toggle("text-info", !!note);
+                icon.classList.toggle("bi-sticky", !note);
+                var row = button.closest("tr");
+                var name = row && row.querySelector('a[onclick^="copyCustomerName"]');
+                if (name) name.title = note || "Click to copy customer name";
+            });
+        }
+
+        document.addEventListener("click", function (event) {
+            var button = event.target.closest(".staff-note-btn");
+            if (!button) return;
+            current = button;
+            field.value = button.dataset.note;
+            error.classList.add("d-none");
+            document.getElementById("staffNoteOrder").textContent = "#" + button.dataset.order;
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        });
+
+        modalEl.addEventListener("shown.bs.modal", function () {
+            field.focus();
+        });
+
+        form.addEventListener("submit", function (event) {
+            event.preventDefault();
+            var url = current.dataset.url;
+            var note = field.value.replace(/\r\n/g, "\n").trim();
+            if (note === current.dataset.note.replace(/\r\n/g, "\n")) {
+                bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                return;
+            }
+            var body = new FormData(form);
+            fetch(url, { method: "POST", body: body, headers: { "HX-Request": "true" } })
+                .then(function (response) {
+                    return response.text().then(function (text) {
+                        if (!response.ok || text !== "Saved") throw new Error();
+                        apply(url, note);
+                        bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                    });
+                })
+                .catch(function () {
+                    error.classList.remove("d-none");
+                });
+        });
+    })();
+</script>

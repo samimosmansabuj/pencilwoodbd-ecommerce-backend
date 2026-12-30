@@ -106,6 +106,27 @@
 
     </div>
 
+    <!-- Work Status Tabs -->
+    <div class="product-count d-flex align-items-center gap-3 gap-lg-4 mb-4 fw-medium flex-wrap font-text1">
+
+        <span class="text-secondary">WORK STATUS</span>
+
+        {% for tab in work_status_tabs %}
+        <a
+            href="{% url 'order_request_list' %}?status={{ current_status }}&work_status={{ tab.value }}&q={{ current_search }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}"
+            hx-get="{% url 'order_request_list' %}?status={{ current_status }}&work_status={{ tab.value }}&q={{ current_search }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}"
+            hx-target="#content-area"
+            hx-push-url="true"
+            class="{% if current_work_status == tab.value %}active{% endif %}">
+
+            <span class="me-1">{{ tab.label|upper }}</span>
+            <span class="text-secondary">({{ tab.count }})</span>
+
+        </a>
+        {% endfor %}
+
+    </div>
+
     <!-- Filters -->
     <div class="row g-3 align-items-end mb-3">
 
@@ -138,6 +159,26 @@
 
         </div>
 
+        <!-- Assigned User Filter -->
+        <div class="col-auto">
+            <select
+                class="form-control"
+                name="assigned"
+                hx-get="{% url 'order_request_list' %}?status={{ current_status }}"
+                hx-target="#content-area"
+                hx-push-url="true">
+
+                <option value="">All (Assigned User)</option>
+
+                {% for staff in staff_list %}
+                    <option value="{{ staff.id }}" {% if current_assigned == staff.id|stringformat:"s" %}selected{% endif %}>
+                        {{ staff.get_full_name|default:staff.username }} (Assigned)
+                    </option>
+                {% endfor %}
+
+            </select>
+        </div>
+
         <!-- Updated By Filter -->
         <div class="col-auto">
             <select
@@ -147,11 +188,11 @@
                 hx-target="#content-area"
                 hx-push-url="true">
 
-                <option value="">All Users</option>
+                <option value="">All (Updated By)</option>
 
                 {% for staff in staff_list %}
                     <option value="{{ staff.id }}" {% if current_updated_by == staff.id|stringformat:"s" %}selected{% endif %}>
-                        {{ staff.get_full_name|default:staff.username }}
+                        {{ staff.get_full_name|default:staff.username }} (Updated)
                     </option>
                 {% endfor %}
 

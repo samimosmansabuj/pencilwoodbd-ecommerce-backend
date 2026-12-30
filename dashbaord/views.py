@@ -34,6 +34,7 @@ from .report_export import (
 from product.views import STOCK_ALERT_THRESHOLD
 
 from .reports import (
+    parse_kind,
     today_orders, pending_orders, product_wise_quantity, build_report, resolve_range,
     today_orders_by_kind, price_breakdown, grand_total_sum, order_figures,
     dashboard_snapshot, TODAY_KINDS, TODAY_KIND_LABELS,
@@ -166,6 +167,8 @@ class DashboardView(LoginRequiredMixin, View):
             "total_customer_count": self.get_total_customer_count(),
             # Today Report / Total Report / Courier Report
             "today_report": snap["today"],
+            "today_website": snap["today_groups"]["website"],
+            "today_manual": snap["today_groups"]["manual"],
             "total_report": snap["total"],
             "courier_report": snap["couriers"],
             # staff do not see sales money; only admins can generate the sales PDF
@@ -374,20 +377,22 @@ class SalesReportPrintView(SalesReportView):
 
         start, end, period = parse_period(request.GET)
         sec = parse_sections(request.GET)
-        report = build_report(start, end)
+        kind = parse_kind(request.GET)
+        report = build_report(start, end, kind)
         statuses = parse_statuses(request.GET)
-        extra = order_blocks(start, end, statuses, sec)
+        extra = order_blocks(start, end, statuses, sec, kind)
 
         fmt = request.GET.get("format")
         if fmt in FORMATS and fmt != "pdf":
-            return export_response(fmt, build_blocks(report, sec) + extra, start, end, report["days"])
+            label = report["kind_label"].split(" (")[0] if kind != "all" else ""
+            return export_response(fmt, build_blocks(report, sec) + extra, start, end, report["days"], kind, label)
 
         return render(request, "db_report/sales_report_print.html", {
             "report": report,
             "sec": sec,
             "order_blocks": blocks_as_text(extra),
             "status_note": ", ".join(label for value, label in STATUS.choices if value in statuses),
-            "scope_label": "Today Sales Report" if period == "today" else "Total Sales Report" if period in ("all", "total") else "Sales Report",
+            "scope_label": ("Today Sales Report" if period == "today" else "Total Sales Report" if period in ("all", "total") else "Sales Report") + (f" - {report['kind_label'].split(' (')[0]}" if kind != "all" else ""),
             "generated_at": timezone.localtime(),
             "generated_by": request.user,
         })

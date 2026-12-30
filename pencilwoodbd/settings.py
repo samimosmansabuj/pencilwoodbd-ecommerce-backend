@@ -115,6 +115,7 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'django.middleware.common.CommonMiddleware',
     "django_htmx.middleware.HtmxMiddleware",
+    "dashbaord.middleware.HtmxContentAreaMiddleware",
     # "product.middleware.MirgateCartMiddleware",
 ]
 

@@ -14,6 +14,7 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Q, F, Count
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.conf import settings
 
 from pencilwoodbd.extra_module import resize_to_fixed, parse_decimal, parse_int, parse_bool, parse_delivery_charge_payload
@@ -31,6 +32,7 @@ from order.models import Review
 from authentication.models import Customer
 from .models import clean_customization_fields, clean_hex_color, ProductColorThemeSetting, ProductImage
 from .theme_suggest import suggest_theme
+from .channels import RETAIL, WHOLESALE, parse_wholesale_form
 from pencilwoodbd.choices import USER_TYPE
 
 def _theme_from_post(post):
@@ -174,6 +176,28 @@ from .forms import ProductForm, ProductImageForm, ProductVideoForm
 STOCK_ALERT_THRESHOLD = 10
 
 
+CHANNEL_FLAGS = {
+    "retail": (True, False),
+    "wholesale": (False, True),
+    "both": (True, True),
+}
+CHANNEL_TABS = [("all", "All"), ("retail", "Retail"), ("wholesale", "Wholesale"), ("both", "Both")]
+
+
+def _channel_fields_from_post(post):
+    if "channel_fields" not in post:
+        return {}
+    fields = {"is_retail": post.get("sell_retail") == "on", "is_wholesale": post.get("sell_wholesale") == "on"}
+    if not any(fields.values()):
+        raise ValueError("Keep Retail or Wholesale on.")
+    if fields["is_wholesale"]:
+        pricing, error = parse_wholesale_form(post)
+        if error:
+            raise ValueError(error)
+        fields.update(pricing)
+    return fields
+
+
 class ProductListView(LoginRequiredMixin, View):
     login_url = "admin_login"
 
@@ -218,6 +242,18 @@ class ProductListView(LoginRequiredMixin, View):
         elif status_filter == "discount":
             products = products.filter(discount_price__gt=0).exclude(discount_price=F("price"))
 
+        channel_counts = {
+            key: products.filter(is_retail=retail, is_wholesale=wholesale).count()
+            for key, (retail, wholesale) in CHANNEL_FLAGS.items()
+        }
+        channel_counts["all"] = sum(channel_counts.values())
+        channel_filter = request.GET.get("channel")
+        if channel_filter in CHANNEL_FLAGS:
+            retail, wholesale = CHANNEL_FLAGS[channel_filter]
+            products = products.filter(is_retail=retail, is_wholesale=wholesale)
+        else:
+            channel_filter = "all"
+
         # Counts for the top tabs (computed from full unfiltered set, not the filtered qs)
         base_qs = Product.objects.all()
         counts = {
@@ -242,6 +278,8 @@ class ProductListView(LoginRequiredMixin, View):
             "current_search": search,
             "current_category": category_id or "",
             "current_status": status_filter or "all",
+            "current_channel": channel_filter,
+            "channel_tabs": [(key, label, channel_counts[key]) for key, label in CHANNEL_TABS],
             "current_per_page": str(per_page),
             "product_counts": counts,
             "color_theme_enabled": ProductColorThemeSetting.is_enabled(),
@@ -362,7 +400,10 @@ def add_product(request):
                 else:
                     inventory_qty_value = parse_int(request.POST.get("inventory_quantity"))
 
+                channel_fields = _channel_fields_from_post(request.POST)
+
                 product = Product.objects.create(
+                    **channel_fields,
                     name=request.POST.get("name", "").strip(),
                     category=category,
                     source=source,
@@ -474,6 +515,8 @@ def add_product(request):
                     )
                     product.save(update_fields=["inventory_quantity"])
 
+                product.apply_channel_pricing()
+
                 try:
                     features_raw = request.POST.get("features_json", "").strip()
                     if features_raw:
@@ -568,6 +611,8 @@ def product_update(request, pk):
                 if category_id:
                     category = Category.objects.filter(id=category_id).first()
 
+                for field, value in _channel_fields_from_post(request.POST).items():
+                    setattr(product, field, value)
                 product.name = request.POST.get("name", product.name).strip()
                 product.category = category
                 source_id = request.POST.get("source")
@@ -786,12 +831,22 @@ def product_update(request, pk):
                     product.cost_price = parse_decimal(request.POST.get("cost_price"), default=product.cost_price or Decimal("0"))
                     product.save(update_fields=["inventory_quantity", "inventory_type", "price", "discount_price", "cost_price"])
 
+                product.retail_price_backup = {}
+                product.save(update_fields=["retail_price_backup"])
+                product.apply_channel_pricing()
+
                 messages.success(request, "Product updated successfully")
                 return redirect("product_update", pk=product.pk)
 
         except Exception as e:
             messages.error(request, str(e))
 
+    backup = product.retail_price_backup or {}
+    if backup and not product.is_retail:
+        for row in existing_variants_data:
+            saved = backup.get("variants", {}).get(str(row["id"]))
+            if saved:
+                row["price"], row["discount_price"] = saved
     existing_variants_data_json = pyjson.dumps(existing_variants_data)
     attributes_data_json = pyjson.dumps(attributes_data)
 
@@ -804,6 +859,8 @@ def product_update(request, pk):
         "db_product/add_product.html",
         {
             "product": product,
+            "retail_price": backup.get("price", product.price) if not product.is_retail else product.price,
+            "retail_discount_price": backup.get("discount_price", product.discount_price) if not product.is_retail else product.discount_price,
             "color_theme_enabled": ProductColorThemeSetting.is_enabled(),
             "product_level_images": product.product_level_images,
             "variants": product.variants.all(),
@@ -903,6 +960,14 @@ class ProductDuplicateView(LoginRequiredMixin, View):
                     variant.save()
                     variant_map[old_variant_id] = variant
 
+                backup = original.retail_price_backup or {}
+                if backup:
+                    new_product.retail_price_backup = {**backup, "variants": {
+                        str(variant_map[int(old_id)].id): prices
+                        for old_id, prices in backup.get("variants", {}).items() if int(old_id) in variant_map
+                    }}
+                    new_product.save(update_fields=["retail_price_backup"])
+
                 for image in original.images.all():
                     new_image = ProductImage(
                         product=new_product,
@@ -961,6 +1026,39 @@ class ProductDuplicateView(LoginRequiredMixin, View):
             messages.error(request, f"Failed to duplicate product: {e}")
 
         return redirect("product_list")
+class ProductSetChannelView(LoginRequiredMixin, View):
+    login_url = "admin_login"
+
+    def post(self, request):
+        back = request.META.get("HTTP_REFERER", "")
+        if not url_has_allowed_host_and_scheme(back, {request.get_host()}):
+            back = reverse("product_list")
+        flags = CHANNEL_FLAGS.get(request.POST.get("channel"))
+        ids = [i for i in request.POST.getlist("ids") if i.isdigit()]
+        if not flags or not ids:
+            messages.error(request, "Select products and a channel.")
+            return redirect(back)
+
+        unpriced = 0
+        with transaction.atomic():
+            products = list(Product.objects.filter(id__in=ids))
+            for product in products:
+                product.is_retail, product.is_wholesale = flags
+                product.save(update_fields=["is_retail", "is_wholesale", "updated_at"])
+                product.apply_channel_pricing()
+                if product.is_wholesale and product.wholesale_price is None:
+                    unpriced += 1
+
+        label = request.POST["channel"].title()
+        messages.success(request, f"{len(products)} product(s) set to {label}.")
+        if unpriced:
+            messages.warning(
+                request,
+                f"{unpriced} product(s) skipped on Wholesale pages: wholesale pricing is not filled in.",
+            )
+        return redirect(back)
+
+
 # ------------------Product Features--------
 
 

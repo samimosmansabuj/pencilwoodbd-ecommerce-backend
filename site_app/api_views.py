@@ -38,6 +38,7 @@ from campaigns.context import auto_campaign_map
 from campaigns.pricing import resolve_line_price
 from campaigns.checkout import COUPON_CAMPAIGN_MESSAGE, campaign_snapshot, order_item_campaign_fields
 from campaigns.popup import get_eligible_popup, popup_target_url
+from product.channels import RETAIL, WHOLESALE, channel_q, offered_as_gift, request_channel, unavailable_message
 
 # =========================
 # HOME PAGE
@@ -46,10 +47,10 @@ class HomePageAPIView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        sliders = HomeSlider.objects.filter(is_active=True)
+        sliders = HomeSlider.objects.filter(is_active=True).exclude(product__is_retail=False)
         news = NewsFeed.objects.filter(is_active=True)
 
-        products = Product.objects.filter(status=CATEGORY_PRODUCT_STATUS.ACTIVE, is_gift_only=False)[:10]
+        products = Product.objects.filter(status=CATEGORY_PRODUCT_STATUS.ACTIVE, is_gift_only=False, is_retail=True)[:10]
 
         categories = Category.objects.filter(
             status=CATEGORY_PRODUCT_STATUS.ACTIVE, parent__isnull=True
@@ -84,7 +85,7 @@ class LandingPageProductViews(APIView):
             if landing_page:
                 main = [landing_page.main_product] if landing_page.main_product else []
                 many = list(landing_page.product.all())
-                product = main + many
+                product = [p for p in main + many if p.is_retail]
                 rows = [dict(r) for r in ProductSerializer(product, many=True, context={"request": request}).data]
                 found = auto_campaign_map([p.id for p in product], "LANDING")
                 by_id = {p.id: p for p in product}
@@ -282,6 +283,9 @@ class LandingPageOrderAPI(APIView):
                     variant = product.variants.filter(is_active=True).first() if product.has_variants else None
                     if product.has_variants and not variant:
                         raise ValueError("No active variant available for this product")
+
+                if not product.is_retail:
+                    raise ValueError(unavailable_message(product, RETAIL))
 
                 # Customer Section---
                 customer = self.get_customer_data(data)
@@ -596,6 +600,8 @@ class OrderCreateAPIView(APIView):
             product = get_object_or_404(Product, pk=product_id)
             if not product:
                 raise Exception("No Product Found.")
+            if not (offered_as_gift(product) if prod.get("product_type") == "FREE" else product.is_retail):
+                raise Exception(unavailable_message(product, RETAIL))
 
             product_type = prod.get("product_type")
             reference_product = prod.get("reference_product", None)
@@ -992,9 +998,10 @@ class ApplyCouponAPIView(APIView):
             subtotal = Decimal("0")
             product_ids = []
             prepared = []
+            channel = request_channel(request)
             for row in items:
                 product = Product.objects.filter(id=row.get("product_id")).first()
-                if not product:
+                if not product or not product.sells_in(channel):
                     continue
                 variant = None
                 if row.get("variant_id"):
@@ -1007,7 +1014,7 @@ class ApplyCouponAPIView(APIView):
                                  "is_customized": resolve_is_customized(product, row.get("is_customized")) if "is_customized" in row else False,
                                  "campaign_slug": (str(row.get("campaign") or "").strip() or None),
                                  "surface": row.get("surface")})
-            eligible, excluded = coupon_split(resolve_lines(prepared))
+            eligible, excluded = coupon_split(resolve_lines(prepared, channel=channel))
             self._campaign_excluded = bool(excluded)
             for r in eligible:
                 subtotal += Decimal(str(r.final_unit_price)) * r.quantity
@@ -1018,14 +1025,16 @@ class ApplyCouponAPIView(APIView):
         product_ids = request.data.get("product_ids") or []
         if product_ids:
             subtotal = Decimal("0")
-            for product in Product.objects.filter(id__in=product_ids):
+            for product in Product.objects.in_channel(request_channel(request)).filter(id__in=product_ids):
                 subtotal += Decimal(str(product.discount_price or product.price))
             return subtotal, [p for p in product_ids]
 
         if not landing_page_code and request.user.is_authenticated:
             customer = getattr(request.user, "customer_profile", None)
             if customer:
-                cart_items = list(AddToCart.objects.select_related("product", "variant", "campaign").filter(customer=customer))
+                channel = request_channel(request)
+                cart_items = list(AddToCart.objects.select_related("product", "variant", "campaign").filter(
+                    channel_q(channel, "product__"), customer=customer, channel=channel))
                 subtotal = Decimal("0")
                 product_ids = []
                 resolved = resolve_lines([
@@ -1033,12 +1042,12 @@ class ApplyCouponAPIView(APIView):
                      "campaign_slug": ci.campaign.slug if ci.campaign_id else None,
                      "line_id": ci.id, "is_customized": ci.is_customized}
                     for ci in cart_items
-                ])
+                ], channel=channel)
                 eligible, excluded = coupon_split(resolved)
                 self._campaign_excluded = bool(excluded)
                 by_id = {ci.id: ci for ci in cart_items}
                 for r in eligible:
-                    subtotal += r.line_total if r.applies else by_id[r.line_id].total_price
+                    subtotal += r.line_total if r.applies or channel == WHOLESALE else by_id[r.line_id].total_price
                     if r.product.id not in product_ids:
                         product_ids.append(r.product.id)
                 return subtotal, product_ids
@@ -1100,7 +1109,7 @@ class PopupAPIView(APIView):
 
     def get(self, request):
         now = timezone.now()
-        popup = get_eligible_popup(now)
+        popup = None if request_channel(request) == WHOLESALE else get_eligible_popup(now)
         if popup is None:
             return Response({"status": True, "server_now": now.isoformat(), "data": None})
 

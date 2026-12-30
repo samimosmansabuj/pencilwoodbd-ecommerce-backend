@@ -1,6 +1,6 @@
 from django.urls import path
 from .views import (
-    ProductListView, add_product, product_update, ProductDeleteView, ProductDuplicateView,
+    ProductListView, add_product, product_update, ProductDeleteView, ProductDuplicateView, ProductSetChannelView,
     CategoryView, get_category, delete_category,
     SourceView, get_source, delete_source,
     ProductFeatureView, delete_product_feature,
@@ -16,6 +16,7 @@ urlpatterns = [
     path('product-add/', add_product, name='product_add'),
     path("product/update/<int:pk>/", product_update, name="product_update"),
     path('products/delete/<int:pk>/', ProductDeleteView.as_view(), name='product_delete'),
+    path('products/set-channel/', ProductSetChannelView.as_view(), name='product_set_channel'),
     path('products/duplicate/<int:pk>/', ProductDuplicateView.as_view(), name='product_duplicate'),
 
     path('category-list/', CategoryView.as_view(), name='category_list'),

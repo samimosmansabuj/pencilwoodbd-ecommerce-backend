@@ -3,7 +3,8 @@ from django.db import models
 from authentication.models import Customer
 from django.utils.text import slugify
 from pencilwoodbd.extra_module import previous_image_delete_os, image_delete_os
-from pencilwoodbd.choices import CATEGORY_PRODUCT_STATUS, PRODUCT_TYPE, PRODUCT_MEDIA_TYPE, PRODUCT_MEDIA_ROLE, PRODUCT_GIFT_TYPE, ATTRIBUTE_TYPE, INVENTORY_TYPE, CUSTOMIZATION_FIELD_TYPES, CUSTOMIZATION_MODE
+from pencilwoodbd.choices import CATEGORY_PRODUCT_STATUS, PRODUCT_TYPE, PRODUCT_MEDIA_TYPE, PRODUCT_MEDIA_ROLE, PRODUCT_GIFT_TYPE, ATTRIBUTE_TYPE, INVENTORY_TYPE, CUSTOMIZATION_FIELD_TYPES, CUSTOMIZATION_MODE, SALES_CHANNEL
+from product.channels import WHOLESALE, channel_q
 import random, string, re
 
 UNLIMITED_STOCK = 999999
@@ -237,6 +238,11 @@ class ProductColorThemeSetting(models.Model):
         return "Product color theme: " + ("ON" if self.enabled else "OFF")
 
 
+class ProductQuerySet(models.QuerySet):
+    def in_channel(self, channel):
+        return self.filter(channel_q(channel))
+
+
 class Product(models.Model):
     name = models.CharField(max_length=512)
     slug = models.SlugField(max_length=512, unique=True, blank=True, null=True)
@@ -268,6 +274,13 @@ class Product(models.Model):
     tags = models.ManyToManyField(Tag, blank=True, related_name="products")
     is_bestseller = models.BooleanField(default=False)
     is_gift_only = models.BooleanField(default=False)
+    is_retail = models.BooleanField(default=True)
+    is_wholesale = models.BooleanField(default=False)
+    wholesale_min_quantity = models.PositiveIntegerField(null=True, blank=True)
+    wholesale_slabs = models.JSONField(default=list, blank=True)
+    wholesale_extra_charge = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    wholesale_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, editable=False)
+    retail_price_backup = models.JSONField(default=dict, blank=True, editable=False)
     status = models.CharField(max_length=50, choices=CATEGORY_PRODUCT_STATUS.choices, default=CATEGORY_PRODUCT_STATUS.DRAFT)
     metadata = models.JSONField(default=dict, blank=True)
     # ------------- Customization (Standard / Customized) -----------------
@@ -288,6 +301,69 @@ class Product(models.Model):
     sold_count = models.PositiveIntegerField(default=0)  
     manual_sold_count = models.PositiveIntegerField(null=True, blank=True)  
     use_global_sold_count = models.BooleanField(default=True)  
+
+    objects = ProductQuerySet.as_manager()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(is_retail=True) | models.Q(is_wholesale=True),
+                name="product_has_sales_channel",
+            ),
+        ]
+
+    def sells_in(self, channel):
+        if channel == WHOLESALE:
+            return self.is_wholesale and self.wholesale_price is not None
+        return self.is_retail
+
+    @property
+    def channel_label(self):
+        if self.is_retail and self.is_wholesale:
+            return "Both"
+        return "Wholesale" if self.is_wholesale else "Retail"
+
+    @property
+    def wholesale_lowest_price(self):
+        return Decimal(self.wholesale_slabs[-1]["price"]) if self.wholesale_slabs else None
+
+    def wholesale_unit_price(self, quantity):
+        if not self.wholesale_slabs or not self.wholesale_min_quantity or quantity < 1:
+            return None
+        if quantity < self.wholesale_min_quantity:
+            if not self.wholesale_extra_charge:
+                return None
+            return Decimal(self.wholesale_slabs[0]["price"]) + self.wholesale_extra_charge
+        matched = [s for s in self.wholesale_slabs if s["from"] <= quantity]
+        return Decimal(matched[-1]["price"])
+
+    def apply_channel_pricing(self):
+        backup = self.retail_price_backup or {}
+        if self.is_retail:
+            if not backup:
+                return
+            self.price = Decimal(backup["price"])
+            self.discount_price = Decimal(backup["discount_price"])
+            for variant in self.variants.all():
+                saved = backup.get("variants", {}).get(str(variant.id))
+                if saved:
+                    ProductVariant.objects.filter(pk=variant.pk).update(
+                        price=Decimal(saved[0]), discount_price=Decimal(saved[1]))
+            self.retail_price_backup = {}
+        else:
+            if self.wholesale_price is None:
+                return
+            variants = list(self.variants.all())
+            if not backup and (self.price > 0 or any(v.price > 0 for v in variants)):
+                self.retail_price_backup = {
+                    "price": str(self.price),
+                    "discount_price": str(self.discount_price),
+                    "variants": {str(v.id): [str(v.price), str(v.discount_price)] for v in variants},
+                }
+            self.price = self.wholesale_price
+            self.discount_price = Decimal("0")
+            ProductVariant.objects.filter(product=self).update(price=self.wholesale_price, discount_price=0)
+        self.save(update_fields=["price", "discount_price", "retail_price_backup", "updated_at"])
 
     @property
     def display_sold_count(self):
@@ -403,6 +479,10 @@ class Product(models.Model):
             self.sku = generate_product_sku()
 
         self.has_customization = self.customization_mode != CUSTOMIZATION_MODE.OFF
+        self.wholesale_price = (
+            Decimal(self.wholesale_slabs[0]["price"])
+            if self.wholesale_slabs and self.wholesale_min_quantity else None
+        )
 
         super().save(*args, **kwargs)
 
@@ -575,6 +655,7 @@ class AddToCart(models.Model):
     is_customized = models.BooleanField(default=False)
     customization_price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     campaign = models.ForeignKey('campaigns.Campaign', null=True, blank=True, on_delete=models.CASCADE, related_name='cart_lines')
+    channel = models.CharField(max_length=20, choices=SALES_CHANNEL.choices, default=SALES_CHANNEL.RETAIL)
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -611,6 +692,19 @@ class AddToCart(models.Model):
             self.total_price = self.quantity * (
                 (self.product.discount_price or self.product.price) + extra
             )
+
+        if self.channel == WHOLESALE:
+            others = AddToCart.objects.filter(
+                customer=self.customer, product=self.product, channel=WHOLESALE
+            ).exclude(pk=self.pk)
+            total_quantity = self.quantity + sum(others.values_list("quantity", flat=True))
+            unit = self.product.wholesale_unit_price(total_quantity)
+            if unit is None:
+                unit = self.product.wholesale_price or 0
+            self.campaign = None
+            self.price = unit + extra
+            self.discount_price = 0
+            self.total_price = self.quantity * self.price
 
         if self.campaign_id:
             from campaigns.checkout import campaign_unit_price_for_cart_line

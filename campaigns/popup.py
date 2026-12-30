@@ -50,7 +50,8 @@ def _is_eligible(popup, now):
     if popup.link_type == POPUP_LINK_TYPE.CAMPAIGN and not popup.campaign_id:
         return False
     if popup.link_type == POPUP_LINK_TYPE.PRODUCT:
-        if not popup.product_id or popup.product.status != CATEGORY_PRODUCT_STATUS.ACTIVE:
+        if (not popup.product_id or popup.product.status != CATEGORY_PRODUCT_STATUS.ACTIVE
+                or not popup.product.is_retail):
             return False
     return True
 

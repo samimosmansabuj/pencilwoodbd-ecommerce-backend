@@ -79,6 +79,7 @@ class CampaignDetailAPIView(APIView):
                 is_active=True,
                 product__status=CATEGORY_PRODUCT_STATUS.ACTIVE,
                 product__is_gift_only=False,
+                product__is_retail=True,
             )
             .select_related("product", "product__category")
             .prefetch_related(

@@ -13,7 +13,7 @@ from openpyxl.utils import get_column_letter
 from order.models import Order
 from pencilwoodbd.choices import STATUS
 
-from .reports import order_figures, resolve_range
+from .reports import kind_filter, order_figures, resolve_range
 
 PDF_SECTIONS = (
     "sales", "lost", "profit", "expense", "delivered", "status", "product", "product_cost", "day",
@@ -87,12 +87,12 @@ def parse_statuses(params):
     return chosen or [s for s in valid if s != STATUS.CANCELLED]
 
 
-def order_blocks(start, end, statuses, sec):
+def order_blocks(start, end, statuses, sec, kind="all"):
     if not (sec["orders"] or sec["order_products"] or sec["order_list"]):
         return []
 
     orders = (
-        Order.objects.filter(created_at__date__range=(start, end), status__in=statuses)
+        kind_filter(Order.objects.filter(created_at__date__range=(start, end), status__in=statuses), kind)
         .select_related("customer")
         .prefetch_related("order_items__variant", "order_items__product")
         .order_by("created_at")
@@ -164,6 +164,10 @@ def build_blocks(r, sec):
             ["Advance received", r["advance_total"]],
             ["Due to collect", r["due_to_collect"]],
         ])
+    if sec["sales"] and r["by_kind"]:
+        block("Website vs Manual", ["Type", "Orders placed", "Valid orders", "Cancelled / returned", "Pieces", "Sales", "Advance"], [
+            [k["label"], k["placed"], k["valid"], k["lost"], k["qty"], k["sales"], k["advance"]] for k in r["by_kind"]
+        ])
     if sec["lost"]:
         block("Cancelled & Returned", ["Item", "Value"], [["Cancelled / returned orders", r["lost_orders"]]])
     if sec["profit"]:
@@ -176,7 +180,9 @@ def build_blocks(r, sec):
         if r["missing_cost_items"]:
             rows.append(["Items with unknown cost price", r["missing_cost_items"]])
         block("Cost & Profit", ["Item", "Value"], rows)
-    if sec["expense"]:
+    if r["expense_excluded"] and (sec["profit"] or sec["expense"]):
+        block("Note", ["Note"], [["Expense is not split by order type, so profit here is before expense."]])
+    if sec["expense"] and not r["expense_excluded"]:
         block("Expense", ["Item", "Value"], [["Total expense", r["expense_total"]]])
         if r["expense_rows"]:
             block("Expense by category", ["Category", "Entries", "Amount"],
@@ -238,14 +244,15 @@ def _csv_safe(value):
     return value
 
 
-def _title(start, end, days):
-    return f"Sales Report: {start:%d %b %Y} to {end:%d %b %Y} ({days} day{'s' if days != 1 else ''})"
+def _title(start, end, days, label=""):
+    suffix = f" - {label}" if label else ""
+    return f"Sales Report{suffix}: {start:%d %b %Y} to {end:%d %b %Y} ({days} day{'s' if days != 1 else ''})"
 
 
-def to_csv(blocks, start, end, days):
+def to_csv(blocks, start, end, days, label=""):
     out = StringIO()
     w = csv.writer(out)
-    w.writerow([_title(start, end, days)])
+    w.writerow([_title(start, end, days, label)])
     for b in blocks:
         w.writerow([])
         w.writerow([b["title"]])
@@ -255,7 +262,7 @@ def to_csv(blocks, start, end, days):
     return ("\ufeff" + out.getvalue()).encode("utf-8")
 
 
-def to_xlsx(blocks, start, end, days):
+def to_xlsx(blocks, start, end, days, label=""):
     thin = Side(style="thin", color="BFBFBF")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
     head_font = Font(bold=True, color="FFFFFF")
@@ -267,7 +274,7 @@ def to_xlsx(blocks, start, end, days):
         wb.create_sheet("Report")
     for b in blocks:
         ws = wb.create_sheet(b["title"][:31])
-        ws["A1"] = _title(start, end, days)
+        ws["A1"] = _title(start, end, days, label)
         ws["A1"].font = Font(bold=True, size=13)
         for ci, h in enumerate(b["headers"], start=1):
             c = ws.cell(row=3, column=ci, value=h)
@@ -291,12 +298,12 @@ def to_xlsx(blocks, start, end, days):
     return buf.getvalue()
 
 
-def to_docx(blocks, start, end, days):
+def to_docx(blocks, start, end, days, label=""):
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
 
     doc = Document()
-    doc.add_heading("Sales Report", level=1)
+    doc.add_heading(f"Sales Report - {label}" if label else "Sales Report", level=1)
     doc.add_paragraph(f"{start:%d %b %Y} to {end:%d %b %Y} ({days} day{'s' if days != 1 else ''})")
     for b in blocks:
         doc.add_heading(b["title"], level=2)
@@ -315,8 +322,8 @@ def to_docx(blocks, start, end, days):
     return buf.getvalue()
 
 
-def export_response(fmt, blocks, start, end, days):
-    data = {"csv": to_csv, "xlsx": to_xlsx, "docx": to_docx}[fmt](blocks, start, end, days)
+def export_response(fmt, blocks, start, end, days, kind="all", label=""):
+    data = {"csv": to_csv, "xlsx": to_xlsx, "docx": to_docx}[fmt](blocks, start, end, days, label)
     resp = HttpResponse(data, content_type=MIME[fmt])
-    resp["Content-Disposition"] = f'attachment; filename="sales_report_{start}_{end}.{fmt}"'
+    resp["Content-Disposition"] = f'attachment; filename="sales_report_{kind + '_' if kind != 'all' else ''}{start}_{end}.{fmt}"'
     return resp

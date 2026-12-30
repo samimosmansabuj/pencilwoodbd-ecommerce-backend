@@ -10,7 +10,7 @@
     {% for key, label, count in cards %}
     <div class="col-6 col-md-4 col-xl">
         <div class="card otp-stat mb-0 {% if filters.outcome == key and not filters.order_state %}active{% endif %}"
-             hx-get="{{ page_url }}?outcome={{ key }}&purpose={{ filters.purpose }}&q={{ filters.q|urlencode }}&start_date={{ filters.start_date }}&end_date={{ filters.end_date }}"
+             hx-get="{{ page_url }}?outcome={{ key }}&purpose={{ filters.purpose }}&q={{ filters.q|urlencode }}&start_date={{ filters.start_date }}&end_date={{ filters.end_date }}&per_page={{ per_page }}"
              hx-target="#{{ target_id }}" hx-swap="innerHTML" hx-push-url="true">
             <div class="card-body py-2">
                 <div class="small text-secondary">{{ label }}</div>
@@ -21,7 +21,7 @@
     {% endfor %}
     <div class="col-6 col-md-4 col-xl">
         <div class="card otp-stat mb-0 {% if filters.order_state == 'ordered' %}active{% endif %}"
-             hx-get="{{ page_url }}?order_state=ordered&purpose={{ filters.purpose }}&q={{ filters.q|urlencode }}&start_date={{ filters.start_date }}&end_date={{ filters.end_date }}"
+             hx-get="{{ page_url }}?order_state=ordered&purpose={{ filters.purpose }}&q={{ filters.q|urlencode }}&start_date={{ filters.start_date }}&end_date={{ filters.end_date }}&per_page={{ per_page }}"
              hx-target="#{{ target_id }}" hx-swap="innerHTML" hx-push-url="true">
             <div class="card-body py-2">
                 <div class="small text-secondary">OTP entered &amp; ordered</div>
@@ -31,7 +31,7 @@
     </div>
     <div class="col-6 col-md-4 col-xl">
         <div class="card otp-stat mb-0 {% if filters.order_state == 'no_order' %}active{% endif %}"
-             hx-get="{{ page_url }}?order_state=no_order&purpose={{ filters.purpose }}&q={{ filters.q|urlencode }}&start_date={{ filters.start_date }}&end_date={{ filters.end_date }}"
+             hx-get="{{ page_url }}?order_state=no_order&purpose={{ filters.purpose }}&q={{ filters.q|urlencode }}&start_date={{ filters.start_date }}&end_date={{ filters.end_date }}&per_page={{ per_page }}"
              hx-target="#{{ target_id }}" hx-swap="innerHTML" hx-push-url="true">
             <div class="card-body py-2">
                 <div class="small text-secondary">OTP entered, no order</div>
@@ -73,7 +73,8 @@
                 <span class="input-group-text">To</span>
                 <input type="date" name="end_date" class="form-control" value="{{ filters.end_date }}">
             </div>
-            <a href="{{ page_url }}" class="btn btn-outline-secondary ms-auto text-nowrap">Clear</a>
+            {% include "db_tracking/partial/page_size_select.html" %}
+            <a href="{{ page_url }}?per_page={{ per_page }}" class="btn btn-outline-secondary ms-auto text-nowrap">Clear</a>
         </div>
     </div>
 </form>

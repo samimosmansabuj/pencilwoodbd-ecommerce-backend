@@ -55,7 +55,13 @@
             </div>
             {% endif %}
 
-            <a href="{{ page_url }}" class="btn btn-outline-secondary ms-auto text-nowrap">Clear</a>
+            {% if show_visitor_extras %}
+            <input type="hidden" name="per_page" value="{{ per_page }}">
+            {% else %}
+            {% include "db_tracking/partial/page_size_select.html" %}
+            {% endif %}
+
+            <a href="{{ page_url }}?per_page={{ per_page }}" class="btn btn-outline-secondary ms-auto text-nowrap">Clear</a>
         </div>
     </div>
 </form>

@@ -65,8 +65,8 @@
         {% comment %} Tabs come from the view (status_tabs): one tab per STATUS choice, with counts that
         follow the current search / product / date / user filters. A new status shows up here by itself. {% endcomment %}
         {% for tab in status_tabs %}
-        <a href="{% url 'order_list' %}?status={{ tab.value }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}"
-           hx-get="{% url 'order_list' %}?status={{ tab.value }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}"
+        <a href="{% url 'order_list' %}?status={{ tab.value }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}"
+           hx-get="{% url 'order_list' %}?status={{ tab.value }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}"
            hx-target="#content-area"
            hx-push-url="true"
            class="{% if current_status == tab.value and request.GET.urgent != '1' %}active{% endif %}">
@@ -76,8 +76,8 @@
         {% endfor %}
 
         <!-- Urgent -->
-        <a href="{% url 'order_list' %}?status=all&urgent=1&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}"
-           hx-get="{% url 'order_list' %}?status=all&urgent=1&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}"
+        <a href="{% url 'order_list' %}?status=all&urgent=1&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}"
+           hx-get="{% url 'order_list' %}?status=all&urgent=1&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}"
            hx-target="#content-area"
            hx-push-url="true"
            class="{% if request.GET.urgent == '1' %}active{% endif %} text-danger">
@@ -118,7 +118,7 @@
                     name="q"
                     placeholder="Search Orders"
                     value="{{ current_search }}"
-                    hx-get="{% url 'order_list' %}?status={{ current_status }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                    hx-get="{% url 'order_list' %}?status={{ current_status }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
                     hx-trigger="keyup changed delay:400ms"
                     hx-target="#content-area"
                     hx-push-url="true">
@@ -138,7 +138,7 @@
                     class="form-control"
                     name="product"
                     id="product_slug"
-                    hx-get="{% url 'order_list' %}?status={{ current_status }}&q={{ current_search }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                    hx-get="{% url 'order_list' %}?status={{ current_status }}&q={{ current_search }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
                     hx-target="#content-area"
                     hx-push-url="true">
 
@@ -166,7 +166,7 @@
                     name="campaign"
                     id="campaign_filter"
                     aria-label="Filter by campaign"
-                    hx-get="{% url 'order_list' %}?status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                    hx-get="{% url 'order_list' %}?status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
                     hx-target="#content-area"
                     hx-push-url="true">
 
@@ -180,6 +180,41 @@
             </div>
         </div>
 
+        <div class="col-auto">
+            <select
+                class="form-control"
+                name="channel"
+                aria-label="Filter by channel"
+                hx-get="{% url 'order_list' %}?status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                hx-target="#content-area"
+                hx-push-url="true">
+                <option value="">All Channels</option>
+                {% for value, label in channel_choices %}
+                <option value="{{ value }}" {% if value == current_channel %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <!-- Assigned User Filter -->
+        <div class="col-auto">
+            <select
+                class="form-control"
+                name="assigned"
+                hx-get="{% url 'order_list' %}?status={{ current_status }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                hx-target="#content-area"
+                hx-push-url="true">
+
+                <option value="">All (Assigned User)</option>
+
+                {% for staff in staff_list %}
+                    <option value="{{ staff.id }}" {% if current_assigned == staff.id|stringformat:"s" %}selected{% endif %}>
+                        {{ staff.get_full_name|default:staff.username }} (Assigned)
+                    </option>
+                {% endfor %}
+
+            </select>
+        </div>
+
         <!-- Updated By Filter -->
         <div class="col-auto">
             <div class="btn-group position-static">
@@ -188,15 +223,15 @@
                     class="form-control"
                     name="updated_by"
                     id="updated_by_filter"
-                    hx-get="{% url 'order_list' %}?status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                    hx-get="{% url 'order_list' %}?status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
                     hx-target="#content-area"
                     hx-push-url="true">
 
-                    <option value="">All Users</option>
+                    <option value="">All (Updated By)</option>
 
                     {% for staff in staff_list %}
                         <option value="{{ staff.id }}" {% if current_updated_by == staff.id|stringformat:"s" %}selected{% endif %}>
-                            {{ staff.get_full_name|default:staff.username }}
+                            {{ staff.get_full_name|default:staff.username }} (Updated)
                         </option>
                     {% endfor %}
 
@@ -242,7 +277,7 @@
                     name="start_date"
                     class="form-control"
                     value="{{ request.GET.start_date }}"
-                    hx-get="{% url 'order_list' %}?status={{ current_status }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                    hx-get="{% url 'order_list' %}?status={{ current_status }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
                     hx-trigger="change"
                     hx-target="#content-area"
                     hx-include="[name='end_date'],[name='q'],[name='product']"
@@ -263,7 +298,7 @@
                     name="end_date"
                     class="form-control"
                     value="{{ request.GET.end_date }}"
-                    hx-get="{% url 'order_list' %}?status={{ current_status }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                    hx-get="{% url 'order_list' %}?status={{ current_status }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
                     hx-trigger="change"
                     hx-target="#content-area"
                     hx-include="[name='start_date'],[name='q'],[name='product']"
@@ -279,7 +314,7 @@
                     type="button"
                     class="btn btn-outline-secondary mt-4"
                     data-no-merge="start_date,end_date"
-                    hx-get="{% url 'order_list' %}?status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}"
+                    hx-get="{% url 'order_list' %}?status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&channel={{ current_channel }}"
                     hx-target="#content-area"
                     hx-push-url="true"
                     onclick="this.closest('div').querySelectorAll('input[type=date]').forEach(input => input.value='')">
@@ -845,8 +880,8 @@
 
                         <a
                             class="page-link"
-                            href="{% url 'order_list' %}?page={{ orders.previous_page_number }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
-                            hx-get="{% url 'order_list' %}?page={{ orders.previous_page_number }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                            href="{% url 'order_list' %}?page={{ orders.previous_page_number }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                            hx-get="{% url 'order_list' %}?page={{ orders.previous_page_number }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
                             hx-target="#content-area"
                             hx-push-url="true">
                             «
@@ -872,8 +907,8 @@
 
                             <a
                                 class="page-link"
-                                href="{% url 'order_list' %}?page={{ num }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
-                                hx-get="{% url 'order_list' %}?page={{ num }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                                href="{% url 'order_list' %}?page={{ num }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                                hx-get="{% url 'order_list' %}?page={{ num }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
                                 hx-target="#content-area"
                                 hx-push-url="true">
                                 {{ num }}
@@ -893,8 +928,8 @@
 
                         <a
                             class="page-link"
-                            href="{% url 'order_list' %}?page={{ orders.next_page_number }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
-                            hx-get="{% url 'order_list' %}?page={{ orders.next_page_number }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                            href="{% url 'order_list' %}?page={{ orders.next_page_number }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+                            hx-get="{% url 'order_list' %}?page={{ orders.next_page_number }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&start_date={{ start_date }}&end_date={{ end_date }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
                             hx-target="#content-area"
                             hx-push-url="true">
                             »
@@ -922,7 +957,7 @@
 
         <select
             class="form-select"
-            hx-get="{% url 'order_list' %}?page={{ page_number }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
+            hx-get="{% url 'order_list' %}?page={{ page_number }}&status={{ current_status }}&q={{ current_search }}&product={{ current_product_slug }}&campaign={{ current_campaign }}&channel={{ current_channel }}&per_page={{ per_page }}{% if confirmed_today %}&confirmed_today=1{% endif %}{% if pending_booking %}&pending=1{% endif %}"
             hx-trigger="change"
             hx-target="#content-area"
             hx-push-url="true"

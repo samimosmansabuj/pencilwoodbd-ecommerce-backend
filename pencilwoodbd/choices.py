@@ -350,6 +350,11 @@ class POPUP_PAGES(models.TextChoices):
     ALL_PAGES = "ALL_PAGES", "All pages (except cart, checkout, login)"
 
 
+class SALES_CHANNEL(models.TextChoices):
+    RETAIL = "retail", "Retail"
+    WHOLESALE = "wholesale", "Wholesale"
+
+
 class DELIVERY_COUNT_MODE(models.TextChoices):
     PRODUCT_WISE = "PRODUCT_WISE", "Per product (each different product adds its own charge)"
     ORDER_WISE = "ORDER_WISE", "Per order (one charge for the whole order)"

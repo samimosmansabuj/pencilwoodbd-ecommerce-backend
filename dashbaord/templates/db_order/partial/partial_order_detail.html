@@ -16,6 +16,13 @@
 
     {% if request.htmx %}{% include 'messages_block.html' %}{% endif %}
 
+    <div class="mb-3">
+        <button type="button" class="btn btn-outline-info staff-note-btn" data-url="{% url 'order_staff_note' order.id %}"
+            data-order="{{ order.order_id }}" data-note="{{ order.staff_note }}">
+            <i class="bi {% if order.staff_note %}bi-sticky-fill text-info{% else %}bi-sticky{% endif %} me-1"></i>Staff Note
+        </button>
+    </div>
+
 
     {% if order.placed_while_blocked %}
     <div class="alert alert-warning d-flex align-items-center gap-2 mb-3" style="position: sticky; top: 10px; z-index: 1030; box-shadow: 0 4px 12px rgba(0,0,0,0.25);">

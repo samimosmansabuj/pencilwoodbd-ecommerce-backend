@@ -40,6 +40,7 @@
                                 title="Copy Order ID">
                             <i class="bi bi-copy"></i>
                         </button>
+                        {% if order.channel == "wholesale" %}<div class="mt-1"><span class="badge bg-warning text-dark">Wholesale</span></div>{% endif %}
                         {% if order.campaign_chips %}
                         <div class="mt-1">
                             {% for chip in order.campaign_chips %}
@@ -100,7 +101,7 @@
                     </td>
 
                     <td>
-                        <a class="d-flex align-items-center gap-3" href="javascript:void(0);" onclick="copyCustomerName('{{ order.display_customer_name|escapejs }}', this)" title="Click to copy customer name">
+                        <a class="d-flex align-items-center gap-3" href="javascript:void(0);" onclick="copyCustomerName('{{ order.display_customer_name|escapejs }}', this)" title="{% if order.staff_note %}{{ order.staff_note }}{% else %}Click to copy customer name{% endif %}">
                             <div class="customer-pic">
                                 <img src="https://placehold.co/110x110/png" class="rounded-circle" width="40"
                                     height="40">
@@ -272,6 +273,10 @@
                                 <i class="bi bi-eye"></i>
                             </button>
                             
+                            <button type="button" class="btn btn-sm btn-filter staff-note-btn" data-url="{% url 'order_staff_note' order.id %}"
+                                data-order="{{ order.order_id }}" data-note="{{ order.staff_note }}" aria-label="Staff Note" title="Staff Note">
+                                <i class="bi {% if order.staff_note %}bi-sticky-fill text-info{% else %}bi-sticky{% endif %}"></i>
+                            </button>
                             <button type="button" class="btn btn-sm btn-filter" onclick="OrderRefreshFunc({{ order.id }})" title="Short Detail View">
                                 <i class="bi bi-arrow-clockwise me-1"></i>
                             </button>

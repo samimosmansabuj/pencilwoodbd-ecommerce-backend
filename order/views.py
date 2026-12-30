@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import JsonResponse, HttpResponse, QueryDict
+from django.http import JsonResponse, HttpResponse, QueryDict, Http404, HttpResponseForbidden
 from django.views import View
 from django.views.generic import DeleteView
 from django.contrib import messages
@@ -35,6 +35,7 @@ from pencilwoodbd.choices import (
 # Models
 from tracking.otp_log import attach_latest_otp, otp_actions_for_phone
 from tracking.where import attach_where
+from .export_views import OrderExportCSVView
 from .models import Order, OrderRequest, OrderItem, OrderRequestItem, Shipment, TelegramBotConfig, OrderAttempt, OrderActivityLog, OrderAutoAssignSetting
 from product.models import Product, ProductVariant, Category
 from authentication.courier_restricted import clear_restricted_count, restricted_new_count, restricted_watermark
@@ -47,6 +48,8 @@ from .utils import PathaoParcelAPI, SteadFastParcelAPI, confirmed_today_filter, 
 from dashbaord.views import DashboardView
 
 from site_app.bd_districts import BD_DISTRICTS
+from pencilwoodbd.choices import SALES_CHANNEL
+from product.channels import channel_for_products
 
 
 def resolve_customer(phone, name, company, second_phone, email):
@@ -390,6 +393,7 @@ class AddOrderView(LoginRequiredMixin, View):
                     shipping_address=shipping_address,
                     district=district,
                     note=note,
+                    staff_note=data.get("staff_note", "").strip(),
                     special_instructions=special_instructions or None,
                     work_assign=assigned_user.username if assigned_user else None,
                     payment_type=payment_type,
@@ -409,6 +413,8 @@ class AddOrderView(LoginRequiredMixin, View):
                 )
 
                 grand_total = shipping_total
+                order.channel = channel_for_products(
+                    Product.objects.filter(id__in=[item["product_id"] for item in items]))
 
                 for item in items:
                     product = get_object_or_404(Product, id=item["product_id"])
@@ -473,7 +479,7 @@ class AddOrderView(LoginRequiredMixin, View):
                     grand_total = Decimal("0")
 
                 order.total_cost = grand_total
-                order.save(update_fields=["total_cost"])
+                order.save(update_fields=["total_cost", "channel"])
 
                 OrderActivityLog.log(
                     action="Order created",
@@ -574,6 +580,10 @@ class OrderView(LoginRequiredMixin, View):
                 | Q(order_items__variant__product__slug=product_slug)
             ).distinct()
 
+        channel = request.GET.get("channel")
+        if channel in SALES_CHANNEL.values:
+            orders = orders.filter(channel=channel)
+
         campaign_id = (request.GET.get("campaign") or "").strip()
         if campaign_id.isdigit():
             orders = orders.filter(order_items__campaign_id=int(campaign_id)).distinct()
@@ -587,6 +597,11 @@ class OrderView(LoginRequiredMixin, View):
 
         if updated_by_id:
             orders = orders.filter(updated_by_id=updated_by_id)
+
+        assigned_id = request.GET.get("assigned")
+        if assigned_id and assigned_id.isdigit():
+            assignee = CustomUser.objects.filter(id=assigned_id).first()
+            orders = orders.filter(work_assign=assignee.username) if assignee else orders.none()
 
         if search:
             orders = orders.filter(
@@ -662,6 +677,9 @@ class OrderView(LoginRequiredMixin, View):
         if request.GET.get("hide_cancelled") == "1":
             orders = orders.exclude(status=STATUS.CANCELLED)
 
+        if request.GET.get("unconfirmed") == "1":
+            orders = orders.filter(status__in=[STATUS.NEW, STATUS.FOLLOW_UP])
+
         if request.GET.get("confirmed_today") == "1":
             orders = orders.filter(confirmed_today_filter())
 
@@ -723,10 +741,13 @@ class OrderView(LoginRequiredMixin, View):
             "current_search": request.GET.get("q", ""),
             "current_product_slug": request.GET.get("product", ""),
             "current_campaign": request.GET.get("campaign", ""),
+            "current_channel": request.GET.get("channel", ""),
+            "channel_choices": SALES_CHANNEL.choices,
             "campaign_options": Campaign.objects.order_by("-id").values("id", "title"),
             "start_date": request.GET.get("start_date", ""),
             "end_date": request.GET.get("end_date", ""),
             "current_updated_by": request.GET.get("updated_by", ""),
+            "current_assigned": request.GET.get("assigned", ""),
             "products": products,
             "status_choices": STATUS.choices,
             "delivery_types": DELIVERY_TYPE.choices,
@@ -735,6 +756,7 @@ class OrderView(LoginRequiredMixin, View):
             "default_assign_cfg": default_assign_cfg,
             "default_assign_from_status": default_assign_from_status,
             "can_manage_default_assignee": request.user.user_type in [USER_TYPE.ADMIN, USER_TYPE.SUPER_ADMIN],
+            "export_extra_columns": OrderExportCSVView.extra_column_options(),
         }
 
         if request.htmx:
@@ -761,6 +783,18 @@ def _get_order_block_status(order):
         return None
 
     return BlockedIdentity.objects.filter(query, is_active=True).first()
+
+
+class OrderStaffNoteView(LoginRequiredMixin, View):
+    login_url = "admin_login"
+
+    def post(self, request, id):
+        if not (request.user.is_superuser or get_assignable_users().filter(pk=request.user.pk).exists()):
+            return HttpResponseForbidden()
+        note = request.POST.get("staff_note", "").strip()
+        if not Order.objects.filter(id=id).update(staff_note=note):
+            raise Http404
+        return HttpResponse("Saved")
 
 
 class OrderDetailView(LoginRequiredMixin, View):
@@ -915,6 +949,9 @@ class OrderUpdateView(LoginRequiredMixin, View):
                 old_items_by_id = {oi.id: oi for oi in order.order_items.all()}
 
                 order.order_items.all().delete()
+
+                order.channel = channel_for_products(
+                    Product.objects.filter(id__in=[item["product_id"] for item in items]), current=order.channel)
 
                 grand_total = order.shipping_total
 
@@ -1133,6 +1170,7 @@ def create_order_from_request(order_request, user=None):
 
     with transaction.atomic():
         order = Order.objects.create(
+            channel=channel_for_products([item.product for item in order_request.request_items.all() if item.product]),
             customer=order_request.customer,
             customer_name=order_request.display_customer_name[:100],
             customer_company=order_request.display_company,
@@ -1470,7 +1508,20 @@ class OrderRequestListView(LoginRequiredMixin, View):
 
         return request_count
 
-    def filtered_requests(self, request):
+    def work_status_tabs(self, request):
+        counts = dict(
+            self.filtered_requests(request, skip_work_status=True)
+            .order_by()
+            .values_list("work_status")
+            .annotate(total=Count("id", distinct=True))
+        )
+        tabs = [
+            {"value": value, "label": label, "count": counts.get(value, 0)}
+            for value, label in ORDER_REQUEST_WORK_STATUS.choices
+        ]
+        return [{"value": "", "label": "All", "count": sum(counts.values())}] + tabs
+
+    def filtered_requests(self, request, skip_work_status=False):
 
         status = request.GET.get("status")
         search = request.GET.get("q", "").strip()
@@ -1497,8 +1548,12 @@ class OrderRequestListView(LoginRequiredMixin, View):
         if updated_by_id:
             requests = requests.filter(updated_by_id=updated_by_id)
 
+        assigned_id = request.GET.get("assigned")
+        if assigned_id and assigned_id.isdigit():
+            requests = requests.filter(work_assign_id=assigned_id)
+
         work_status = request.GET.get("work_status")
-        if work_status and work_status in [
+        if not skip_work_status and work_status in [
             x[0] for x in ORDER_REQUEST_WORK_STATUS.choices
         ]:
             requests = requests.filter(work_status=work_status)
@@ -1604,12 +1659,14 @@ class OrderRequestListView(LoginRequiredMixin, View):
             "per_page": per_page,
             "page_number": page_number,
             "request_count": self.status_wise_request_count(),
+            "work_status_tabs": self.work_status_tabs(request),
             "current_status": request.GET.get("status", "all"),
             "current_search": request.GET.get("q", ""),
             "start_date": request.GET.get("start_date", ""),
             "end_date": request.GET.get("end_date", ""),
             "current_work_status": request.GET.get("work_status", ""),
             "current_updated_by": request.GET.get("updated_by", ""),
+            "current_assigned": request.GET.get("assigned", ""),
             "current_product": request.GET.get("product", ""),
             "current_source": request.GET.get("source", ""),
             "product_summary": self.product_summary(request, self.filtered_requests(request)),
@@ -2737,6 +2794,7 @@ class OrderUrgentToggleView(LoginRequiredMixin, View):
                     "end_date": request.GET.get("end_date", ""),
                     "products": products,
                     "status_choices": STATUS.choices,
+                    "export_extra_columns": OrderExportCSVView.extra_column_options(),
                 }
                 response = render(request, "db_order/partial/partial_order_list.html", context)
 

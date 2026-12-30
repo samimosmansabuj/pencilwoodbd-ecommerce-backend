@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import time
 
 from django.contrib import messages
@@ -13,6 +14,8 @@ EXEMPT_PREFIXES = ("/api/", "/admin/", "/static/", "/media/")
 EXEMPT_CONTAINS = ("login", "logout", "otp", "webhook", "toggle", "send_message", "chat")
 IGNORED_FIELDS = {"csrfmiddlewaretoken"}
 MAX_BODY = 1024 * 1024
+CONTENT_AREA_RE = re.compile(r'<main\b[^>]*\bid="content-area"[^>]*>(.*)</main>', re.S)
+TITLE_RE = re.compile(r"<title>.*?</title>", re.S)
 
 DUP_MESSAGE = (
     "This action was already submitted a moment ago, so the duplicate was ignored. "
@@ -137,3 +140,28 @@ class DuplicateSubmitGuardMiddleware:
         if not back or not url_has_allowed_host_and_scheme(back, {request.get_host()}):
             back = "/"
         return HttpResponseRedirect(back)
+
+
+
+class HtmxContentAreaMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if (
+            request.headers.get("HX-Request") == "true"
+            and request.headers.get("HX-Target") == "content-area"
+            and response.status_code == 200
+            and not response.streaming
+            and "text/html" in response.get("Content-Type", "")
+        ):
+            html = response.content.decode(response.charset)
+            match = CONTENT_AREA_RE.search(html)
+            if match:
+                title = TITLE_RE.search(html)
+                response.content = (title.group(0) if title else "") + match.group(1)
+                if response.has_header("Content-Length"):
+                    response["Content-Length"] = str(len(response.content))
+        return response
+

@@ -4,6 +4,12 @@
     action="{% if is_update and product %}{% url 'product_update' product.pk %}{% else %}{% url 'product_add' %}{% endif %}">
     {% csrf_token %}
 
+    <style>
+        #add_product_form.pw-no-retail .pw-retail-only,
+        #add_product_form.pw-no-retail td:has(> .pw-price),
+        #add_product_form.pw-no-retail td:has(> .pw-discount) { display: none; }
+    </style>
+
     <div class="row">
         <div class="col-12 col-lg-8">
 
@@ -439,8 +445,8 @@
                             <div class="row g-2">
                                 <div class="col"><input type="number" class="form-control" id="pw_bulk_stock" placeholder="Stock"></div>
                                 <div class="col"><input type="number" step="0.01" class="form-control" id="pw_bulk_cost" placeholder="Cost"></div>
-                                <div class="col"><input type="number" step="0.01" class="form-control" id="pw_bulk_price" placeholder="Price"></div>
-                                <div class="col"><input type="number" step="0.01" class="form-control" id="pw_bulk_discount" placeholder="Discount"></div>
+                                <div class="col pw-retail-only"><input type="number" step="0.01" class="form-control" id="pw_bulk_price" placeholder="Price"></div>
+                                <div class="col pw-retail-only"><input type="number" step="0.01" class="form-control" id="pw_bulk_discount" placeholder="Discount"></div>
                                 <div class="col"><button type="button" class="btn btn-dark w-100" id="pw_apply_bulk">Apply All</button></div>
                             </div>
                         </div>
@@ -451,8 +457,8 @@
                                     <tr id="pw_variant_head">
                                         <th>Stock</th>
                                         <th>Cost</th>
-                                        <th>Price</th>
-                                        <th>Discount</th>
+                                        <th class="pw-retail-only">Price</th>
+                                        <th class="pw-retail-only">Discount</th>
                                         <th title="Extra price when customized. Leave empty to use the product's customization price">Custom +</th>
                                         <th>Active</th>
                                         <th>Default</th>
@@ -580,6 +586,8 @@
                 </div>
             </div>
 
+            {% include "db_product/partial/sell_in_card.html" %}
+
             <div class="card">
                 <div class="card-body">
                     <h5 class="mb-3">Status</h5>
@@ -664,16 +672,16 @@
                                 placeholder="0.00" value="{% if product %}{{ product.cost_price|default_if_none:'' }}{% endif %}">
                             <small class="form-text">Your buying/production cost — used for profit calculations, not shown to customers.</small>
                         </div>
-                        <div class="col-12">
+                        <div class="col-12 pw-retail-only">
                             <label class="form-label">Regular Price</label>
                             <input type="number" step="0.01" name="price" id="pw_regular_price" class="form-control"
-                                placeholder="0.00" value="{% if product %}{{ product.price }}{% endif %}">
+                                placeholder="0.00" value="{% if product %}{{ retail_price }}{% endif %}">
                         </div>
-                        <div class="col-12">
+                        <div class="col-12 pw-retail-only">
                             <label class="form-label">Sale Price</label>
                             <input type="number" step="0.01" name="discount_price" id="pw_sale_price"
                                 class="form-control" placeholder="0.00"
-                                value="{% if product %}{{ product.discount_price }}{% endif %}">
+                                value="{% if product %}{{ retail_discount_price }}{% endif %}">
                         </div>
 
                         <div class="col-12">
@@ -709,6 +717,8 @@
                     </div>
                 </div>
             </div>
+
+            {% include "db_product/partial/wholesale_pricing_card.html" %}
 
             <!-- Pixel Tracking -->
             <div class="card">
