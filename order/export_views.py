@@ -1,7 +1,8 @@
+from google.auth.aio.transport import Response
 import copy
 import csv
 from collections import defaultdict
-
+from rest_framework.response import Response as rest_response
 from django.http import JsonResponse
 from datetime import datetime
 
@@ -462,9 +463,11 @@ class OrderProductRequirementView(LoginRequiredMixin, View):
 class OrderShortDetailView(LoginRequiredMixin, View):
     def get(self, request, pk, *args, **kwargs):
         order = get_object_or_404(
-            Order.objects.select_related("customer", "coupon", "updated_by", "created_by")
-                         .prefetch_related("order_items__product", "order_items__variant",
-                                           "shipments__courier"),
+            Order.objects.select_related(
+                "customer", "coupon", "updated_by", "created_by"
+            ).prefetch_related(
+                "order_items__product", "order_items__variant", "shipments__courier"
+            ),
             pk=pk,
         )
 
@@ -600,6 +603,31 @@ class OrderRequestShortDetailView(LoginRequiredMixin, View):
                 "items":            items,
             },
         })
+
+class OrderHistoryView(LoginRequiredMixin, View):
+    def get(self, request, phone, *args, **kwargs):
+        from .external_serializers import OrderSerializer, get_order_external_queryset
+
+        raw_phone = str(phone).strip()
+        normalized = normalize_bd_phone(raw_phone) or normalize_bd_phone(f"0{raw_phone}")
+        phone_candidates = {raw_phone, f"0{raw_phone}"}
+        if normalized:
+            phone_candidates.add(normalized)
+            phone_candidates.add(f"+{normalized}")
+            if normalized.startswith("880"):
+                phone_candidates.add(normalized[2:])
+
+        order_history = (
+            get_order_external_queryset()
+            .filter(customer__phone__in=phone_candidates)
+            .order_by("-created_at")
+        )
+        return JsonResponse(
+            {
+                "success": True,
+                "data": OrderSerializer(order_history, many=True, context={"request": request}).data,
+            }
+        )
 
 
 class OrderRefreshView(LoginRequiredMixin, View):
