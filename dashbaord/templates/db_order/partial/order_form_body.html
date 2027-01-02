@@ -207,12 +207,13 @@
                     <div class="row g-2 align-items-end mb-2">
                         <div class="col-md-4">
                             <label class="form-label">Product</label>
-                            <select id="product_select" class="form-select" data-product-search>
+                            <select id="product_select" class="form-select" data-product-search data-autofocus-search>
                                 <option value="" disabled selected>-- Select Product --</option>
                                 {% for product in products %}
                                 <option value="{{ product.id }}" data-name="{{ product.name }}"
                                     data-price="{{ product.price }}" data-discount="{{ product.discount_price }}"
-                                    data-has-variants="{{ product.has_variants|yesno:'true,false' }}">
+                                    data-has-variants="{{ product.has_variants|yesno:'true,false' }}"
+                                    {% if product.primary_image %}data-image="{{ product.primary_image }}"{% endif %}>
                                     {{ product.name }}
                                 </option>
                                 {% endfor %}

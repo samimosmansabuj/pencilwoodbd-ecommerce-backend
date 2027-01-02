@@ -311,6 +311,25 @@
                 ${campaignHtml}
                 ${shipmentHtml}
 
+                <!-- Order History -->
+                <div id="orderHistorySection" class="mt-4">
+                    <div class="card border-0 shadow-sm">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h6 class="fw-bold mb-0">
+                                    <i class="bi bi-clock-history me-2"></i>
+                                    Order History
+                                </h6>
+                                <span id="orderHistoryCount" class="badge bg-secondary d-none"></span>
+                            </div>
+
+                            <div id="orderHistoryResult" class="small text">
+                                Order history loading...
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- BD Courier Check -->
                 <div id="bdCourierCheck" class="mt-4">
                     <div class="card border-0 shadow-sm">
@@ -336,7 +355,157 @@
 
             </div>`;
 
+            orderHistory(customer_phone);
             loadBdCourierCheck(false);
+        }
+
+        async function orderHistory(phone) {
+            const container = document.getElementById('orderHistoryResult');
+            const countBadge = document.getElementById('orderHistoryCount');
+            if (!container) return;
+
+            if (!phone) {
+                container.innerHTML =
+                    '<div class="alert alert-warning mb-0">' +
+                    'Customer phone number unavailable.</div>';
+                return;
+            }
+
+            container.innerHTML = `
+                <div class="text-center py-3">
+                    <div class="spinner-border spinner-border-sm text-primary"></div>
+                    <div class="mt-2">Loading order history...</div>
+                </div>`;
+
+            try {
+                const url = `/api/${encodeURIComponent(phone)}/order-history/`;
+                const response = await fetch(url, {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                const result = await response.json();
+
+                if (window.currentShortDetailPhone !== phone) return;
+                if (!response.ok || !result.success) {
+                    throw new Error(result.message || 'Could not retrieve order history.');
+                }
+                const orders = Array.isArray(result.data) ? result.data : [];
+
+                if (countBadge) {
+                    countBadge.textContent = `${orders.length} order${orders.length === 1 ? '' : 's'}`;
+                    countBadge.classList.remove('d-none');
+                }
+
+                if (!orders.length) {
+                    container.innerHTML = '<div class="text-muted">No orders found for this customer.</div>';
+                    return;
+                }
+
+                const deliveredCount = orders.filter(ord => ord.status === 'delivered').length;
+                const cancelledCount = orders.filter(ord => ord.status === 'cancelled').length;
+                const totalSpent = orders
+                    .filter(ord => ord.status !== 'cancelled' && ord.status !== 'returned' && ord.status !== 'refunded')
+                    .reduce((sum, ord) => sum + (Number(ord.total_cost) || 0), 0);
+
+                const formatDate = (iso) => {
+                    if (!iso) return '—';
+                    const d = new Date(iso);
+                    if (isNaN(d.getTime())) return escH(iso);
+                    return d.toLocaleDateString('en-GB', {
+                        day: '2-digit', month: 'short', year: 'numeric'
+                    });
+                };
+
+                const rowsHtml = orders.map(ord => {
+                    const items = Array.isArray(ord.order_items) ? ord.order_items : [];
+                    const itemsText = items.length
+                        ? items.map(it =>
+                            `${escH(it.display_name || it.product_name || '-')}${it.variant_label ? ` (${escH(it.variant_label)})` : ''} × ${Number(it.quantity) || 1}`
+                        ).join('<br>')
+                        : '<span class="text">—</span>';
+
+                    const shipments = Array.isArray(ord.shipments) ? ord.shipments : [];
+                    const ship = shipments[0];
+                    const shipInfo = ship && (ship.tracking_number || (ship.courier && ship.courier.name))
+                        ? `<div class="text" style="font-size:.75rem;">
+                               ${ship.courier && ship.courier.name ? escH(ship.courier.name) : ''}
+                               ${ship.tracking_number ? ` · ${escH(ship.tracking_number)}` : ''}
+                           </div>`
+                        : '';
+
+                    const payBadge = ord.payment_status === 'Paid'
+                        ? '<span class="badge bg-success">Paid</span>'
+                        : ord.payment_status === 'Partial'
+                            ? '<span class="badge bg-warning text-dark">Partial</span>'
+                            : `<span class="badge bg-danger">${escH(ord.payment_status || 'Unpaid')}</span>`;
+
+                    return `
+                        <tr>
+                            <td class="text-nowrap">
+                                <a href="/order-detail/${encodeURIComponent(ord.id)}/" target="_blank" rel="noopener" class="fw-semibold text-decoration-none">
+                                    #${escH(ord.order_id || ord.id)}
+                                </a>
+                                ${ord.order_id ? copyBtn(ord.order_id) : ''}
+                                ${ord.is_urgent ? '<span class="badge bg-danger ms-1">URGENT</span>' : ''}
+                                ${shipInfo}
+                            </td>
+                            <td class="text-nowrap">${formatDate(ord.created_at)}</td>
+                            <td style="min-width:160px;">${itemsText}</td>
+                            <td class="text-end text-nowrap">
+                                <div class="fw-semibold">${fmtMoney(ord.total_cost || 0)}</div>
+                            </td>
+                            <td class="text-center text-nowrap">${statusBadge(ord.status || '')}</td>
+                        </tr>`;
+                }).join('');
+
+                container.innerHTML = `
+                    <div class="row g-2 mb-3">
+                        <div class="col-6 col-md-3">
+                            <div class="border rounded p-2 h-100">
+                                <div class="text">Total Orders</div>
+                                <div class="fs-6 fw-bold">${orders.length}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="border rounded p-2 h-100">
+                                <div class="text">Delivered</div>
+                                <div class="fs-6 fw-bold text-success">${deliveredCount}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="border rounded p-2 h-100">
+                                <div class="text">Cancelled</div>
+                                <div class="fs-6 fw-bold text-danger">${cancelledCount}</div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="border rounded p-2 h-100">
+                                <div class="text">Total Spent</div>
+                                <div class="fs-6 fw-bold">${fmtMoney(totalSpent)}</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="table-responsive" style="max-height:280px;overflow-y:auto;">
+                        <table class="table table-sm table-bordered table-hover align-middle small mb-0">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th>Order ID</th>
+                                    <th>Date</th>
+                                    <th>Items</th>
+                                    <th class="text-end">Total</th>
+                                    <th class="text-center">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>${rowsHtml}</tbody>
+                        </table>
+                    </div>`;
+            } catch (error) {
+                if (window.currentShortDetailPhone !== phone) return;
+                container.innerHTML = `
+                    <div class="alert alert-warning mb-0">
+                        <i class="bi bi-exclamation-triangle me-1"></i>
+                        ${escH(error.message || 'Unable to load order history.')}
+                    </div>`;
+            }
         }
 
         async function loadBdCourierCheck(force = false) {
